@@ -53,7 +53,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 0.89,
     height: 1.07,
-    maxHp: 215,
+    maxHp: 105,
     photoUrl: null,
     lines: {
       taunt: [
@@ -86,7 +86,7 @@ export const DEFAULT_ROSTER = [
     glasses: true,
     build: 0.98,
     height: 1.04,
-    maxHp: 205,
+    maxHp: 100,
     photoUrl: null,
     lines: {
       taunt: [
@@ -121,7 +121,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 1.12,
     height: 1.04,
-    maxHp: 230,
+    maxHp: 115,
     seatPos: [-3.3, -1.03, 0.15],
     photoUrl: null,
     lines: {
@@ -158,7 +158,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 0.94,
     height: 1.05,
-    maxHp: 220,
+    maxHp: 110,
     seatPos: [3.6, -2.25, 0.25],
     photoUrl: null,
     lines: {
@@ -198,7 +198,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 1.15,
     height: 1.03,
-    maxHp: 250,
+    maxHp: 125,
     seatPos: [-2.1, -1.03, -0.1],
     photoUrl: null,
     lines: {
@@ -235,7 +235,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 0.93,
     height: 1.01,
-    maxHp: 225,
+    maxHp: 110,
     seatPos: [6.2, 2.3, -1.6],
     seatMode: 'standing',
     photoUrl: null,
@@ -326,7 +326,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 0.94,
     height: 1.03,
-    maxHp: 175,
+    maxHp: 85,
     seatPos: [-0.7, -1.03, -0.25],
     seatMode: 'seated',
     photoUrl: null,
@@ -361,7 +361,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 0.88,
     height: 0.99,
-    maxHp: 170,
+    maxHp: 85,
     seatPos: [0.3, -1.03, -0.45],
     seatMode: 'seated',
     photoUrl: null,
@@ -556,7 +556,7 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 1.09,
     height: 0.97,
-    maxHp: 175,
+    maxHp: 90,
     seatPos: [-6.6, 2.35, 1.3],
     photoUrl: null,
     lines: {
@@ -601,7 +601,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v16';
+const STORAGE_KEY = 'ice_and_fuel_roster_v17';
 
 export function loadRoster() {
   try {

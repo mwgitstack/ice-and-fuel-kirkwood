@@ -189,7 +189,7 @@ function assignRolesForPlayable(playableId) {
 function positionAmbientBuddies() {
   barPatrons.forEach((patron, idx) => {
     const [sx, sz, facing] = patron.profile.seatPos || FALLBACK_SEATS[idx % FALLBACK_SEATS.length];
-    patron.maxHp = patron.profile.maxHp || 135;
+    patron.maxHp = patron.profile.maxHp || 75;
     patron.resetForMatch(sx, sz, facing);
     patron.state = patron.profile.seatMode === 'standing' ? 'idle' : 'seated';
     patron.heldPint.visible = patron.state === 'seated';
@@ -203,7 +203,7 @@ function positionAmbientBuddies() {
 
   // Hide CHUD outside the bar entrance until 30 seconds into the fight!
   if (chud && chud !== player) {
-    chud.maxHp = chud.profile.maxHp || 175;
+    chud.maxHp = chud.profile.maxHp || 90;
     chud.resetForMatch(-6.6, 2.35, 1.3);
     chud.root.visible = false;
   }
@@ -468,9 +468,9 @@ function startMatch() {
   player.heldBottle.visible = false;
   player.heldPint.visible = false;
 
-  coreRivals[0].maxHp = Math.max(195, coreRivals[0].profile.maxHp || 215);
+  coreRivals[0].maxHp = coreRivals[0].profile.maxHp || 105;
   coreRivals[0].resetForMatch(-4.1, 0.75, Math.PI * 0.45);
-  coreRivals[1].maxHp = Math.max(190, coreRivals[1].profile.maxHp || 205);
+  coreRivals[1].maxHp = coreRivals[1].profile.maxHp || 100;
   coreRivals[1].resetForMatch(2.5, 0.25, -Math.PI * 0.55);
 
   game.phase = 'intro';
@@ -749,7 +749,7 @@ function throwGrabbedEnemy() {
   en.isDazed = false;
   en.daze = 0;
   en.velocity.set(fx * 11.5, 0, fz * 11.5);
-  en.hp = Math.max(0, en.hp - 24);
+  en.hp = Math.max(0, en.hp - 32);
   en.triggerHitFlash();
 
   player.state = 'shove';
@@ -762,7 +762,7 @@ function throwGrabbedEnemy() {
   game.hitstop = 0.055;
   game.barTab += 10;
 
-  hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'THROWN! -24', camera, 'heavy');
+  hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'THROWN! -32', camera, 'heavy');
   vfx.spawnHitBurst(en.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffae3d, 16, 5.2);
   vfx.spawnDustPuff(en.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 10);
   cheerRegulars();
@@ -894,11 +894,26 @@ function handleEnemyKO(en) {
   sound.playKO();
   triggerHaptic('ko');
   vfx.spawnKoBurst(en.position.clone().add(new THREE.Vector3(0, 1.15, 0)));
-  game.hitstop = 0.11;
-  game.cameraShake = 0.35;
+  game.hitstop = 0.13;
+  game.cameraShake = 0.38;
+
+  // Dramatic movie-style KO knockback away from player!
+  const away = en.position.clone().sub(player.position).setY(0);
+  if (away.lengthSq() > 0.001) {
+    away.normalize();
+    en.velocity.set(away.x * 7.2, 0, away.z * 7.2);
+  }
+
   if (enemies.includes(en)) {
     game.barTab += 25;
   }
+
+  // Adrenaline Surge heal on every KO so you stay hyped through the whole bar!
+  if (player.hp > 0 && player.hp < player.maxHp) {
+    player.hp = Math.min(player.maxHp, player.hp + 20);
+    hud.spawnFloatingNumber(player.getHeadWorldPosition(), '+20 KO RUSH!', camera, 'heal');
+  }
+
   hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'KNOCKOUT!', camera, 'heavy');
   cheerRegulars();
 
@@ -1181,9 +1196,9 @@ function updatePlayer(dt) {
             const knockDir = new THREE.Vector3(fx, 0.25, fz).normalize();
 
             if (player.state === 'shove') {
-              const dmg = 10;
+              const dmg = 14;
               en.hp = Math.max(0, en.hp - dmg);
-              en.daze = Math.min(100, en.daze + 42);
+              en.daze = Math.min(100, en.daze + 55);
               en.state = !enemies.includes(en) ? 'knockdown' : 'hit';
               en.stateTimer = !enemies.includes(en) ? 1.15 : 0.45;
               en.velocity.set(fx * 8.2, 0, fz * 8.2);
@@ -1197,7 +1212,7 @@ function updatePlayer(dt) {
               bar.knockPropsNear(en.position, 1.35, 3.8);
             } else if (usingBottle) {
               // EXPLOSIVE BEER BOTTLE SMASH OVER THEIR HEAD!
-              const dmg = 38;
+              const dmg = 46;
               en.hp = Math.max(0, en.hp - dmg);
               en.daze = 100; // Instant DAZED!
               en.state = 'hit';
@@ -1227,9 +1242,9 @@ function updatePlayer(dt) {
               hud.showDialogue(en.profile.name, "WHOA!! YOU JUST SMASHED A BOTTLE ON MY HEAD!", 2.5);
             } else if (usingBat) {
               const heavy = player.comboStep === 3;
-              const dmg = heavy ? 44 : 28;
+              const dmg = heavy ? 52 : 34;
               en.hp = Math.max(0, en.hp - dmg);
-              en.daze = Math.min(100, en.daze + (heavy ? 75 : 48));
+              en.daze = Math.min(100, en.daze + (heavy ? 85 : 58));
               en.state = heavy ? 'knockdown' : 'hit';
               en.stateTimer = heavy ? 1.25 : 0.45;
               en.velocity.set(fx * (heavy ? 10.5 : 6.4), 0, fz * (heavy ? 10.5 : 6.4));
@@ -1257,9 +1272,9 @@ function updatePlayer(dt) {
               );
             } else {
               const heavy = player.comboStep === 3;
-              const dmg = heavy ? 19 : 11;
+              const dmg = heavy ? 26 : 14;
               en.hp = Math.max(0, en.hp - dmg);
-              en.daze = Math.min(100, en.daze + (heavy ? 38 : 22));
+              en.daze = Math.min(100, en.daze + (heavy ? 48 : 30));
               en.state = heavy && !enemies.includes(en) ? 'knockdown' : 'hit';
               en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : 0.5) : 0.34;
               en.velocity.set(fx * (heavy ? 6.5 : 3.2), 0, fz * (heavy ? 6.5 : 3.2));
@@ -1390,7 +1405,7 @@ function updateEnemies(dt) {
         const d = en.position.distanceTo(player.position);
         if (d < 1.42 && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.attackHasHit = true;
-          const dmg = 7;
+          const dmg = 5;
           player.hp = Math.max(0, player.hp - dmg);
           player.state = 'hit';
           player.stateTimer = 0.26;
@@ -1450,9 +1465,9 @@ function updateEnemies(dt) {
         if (!en.aiCooldown || en.aiCooldown <= 0) {
           en.state = 'punch';
           en.comboStep = Math.random() < 0.5 ? 1 : 2;
-          en.stateTimer = 0.48; // Slight crisp windup telegraph so mobile & desktop players can dodge!
+          en.stateTimer = 0.5; // Slight crisp windup telegraph so mobile & desktop players can dodge!
           en.attackHasHit = false;
-          en.aiCooldown = 1.35 + Math.random() * 0.85;
+          en.aiCooldown = 1.75 + Math.random() * 0.85;
           sound.playWhoosh(false);
 
           if (Math.random() < 0.25) {
@@ -1735,7 +1750,7 @@ function animate() {
     if (game.fightElapsed >= 30.0 && !game.chudEntered && chud && chud !== player) {
       game.chudEntered = true;
       chud.root.visible = true;
-      chud.maxHp = chud.profile.maxHp || 175;
+      chud.maxHp = chud.profile.maxHp || 90;
       chud.resetForMatch(-6.2, 2.35, 1.2);
       const dx = player.position.x - chud.position.x;
       const dz = player.position.z - chud.position.z;
