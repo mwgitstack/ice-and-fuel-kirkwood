@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#0b0a0e" />
+
+    <title>Last Call at Ice &amp; Fuel — Kirkwood 3D Bar Brawler</title>
+    <link rel="icon" type="image/jpeg" href="./ice-and-fuel-logo.jpg" />
+    <meta
+      name="description"
+      content="Step into Kirkwood Ice &amp; Fuel Co., grab a cold one &amp; the baseball bat, and settle the tab with the crew on your phone! Now featuring CHUD!"
+    />
+
+    <!-- Open Graph / WhatsApp Link Preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Last Call at Ice &amp; Fuel — Now Featuring CHUD!" />
+    <meta
+      property="og:description"
+      content="Step into Kirkwood Ice &amp; Fuel Co., grab a cold one &amp; the baseball bat, and settle the tab with the crew on your phone!"
+    />
+    <meta property="og:url" content="https://mwgitstack.github.io/ice-and-fuel-kirkwood/" />
+    <meta property="og:image" content="https://mwgitstack.github.io/ice-and-fuel-kirkwood/sega-cover-og.jpg" />
+    <meta property="og:image:alt" content="Last Call at Ice &amp; Fuel — 16-Bit Sega Genesis Box Art (Now Featuring CHUD!)" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Last Call at Ice &amp; Fuel — Now Featuring CHUD!" />
+    <meta
+      name="twitter:description"
+      content="Step into Kirkwood Ice &amp; Fuel Co., grab a cold one &amp; the baseball bat, and settle the tab with the crew on your phone!"
+    />
+    <meta name="twitter:image" content="https://mwgitstack.github.io/ice-and-fuel-kirkwood/sega-cover-og.jpg" />
+
+    <script type="module" crossorigin src="./assets/index-02-eAOmp.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CIf8RnLJ.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Cinematic Vignette & Hit Flash -->
+      <div id="vignette"></div>
+      <div id="hit-flash"></div>
+      <div id="blackout-overlay"></div>
+
+      <!-- World-Projected Floating Prompts & Speech Bubbles -->
+      <div id="world-ui"></div>
+
+      <!-- Floating Toast Notifications (WhatsApp share / link copied / fighter swap) -->
+      <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- In-Game HUD -->
+      <div id="hud" class="hidden">
+        <!-- Top Left: Player Status -->
+        <div class="hud-top-left">
+          <div class="player-header">
+            <span id="player-name" class="hud-name">WALLA</span>
+            <span id="player-tab" class="hud-tab">$20</span>
+          </div>
+          <div class="player-bars-row">
+            <div class="hp-segments" id="player-hp-segments"></div>
+            <div class="token-row" id="player-tokens" title="Hype / Cold One Tokens"></div>
+          </div>
+          <div class="hud-status-pills">
+            <div id="bat-badge" class="bat-badge hidden">
+              🏏 BAT · <span id="bat-swings">10</span>
+            </div>
+            <div id="combo-badge" class="combo-badge hidden">
+              <div class="combo-line"><span id="combo-count">3</span>x COMBO</div>
+              <div id="combo-rank" class="combo-rank hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top Center: Enemy Bars + Last Call Timer -->
+        <div class="hud-top-center">
+          <div class="enemy-bar enemy-left" id="enemy-bar-0">
+            <div class="enemy-meta">
+              <span class="enemy-dot orange"></span>
+              <span class="enemy-name" id="enemy-name-0">PEPS</span>
+              <span class="enemy-status" id="enemy-status-0"></span>
+            </div>
+            <div class="enemy-hp-track">
+              <div class="enemy-hp-fill orange" id="enemy-hp-0"></div>
+            </div>
+          </div>
+
+          <div class="clock-box">
+            <div class="clock-label">ICE &amp; FUEL</div>
+            <div class="clock-time" id="match-timer">4:00</div>
+            <div class="brawl-count" id="brawl-count">2 FIGHTING</div>
+          </div>
+
+          <div class="enemy-bar enemy-right" id="enemy-bar-1">
+            <div class="enemy-meta right">
+              <span class="enemy-status" id="enemy-status-1"></span>
+              <span class="enemy-name" id="enemy-name-1">CHIP HARNESS</span>
+              <span class="enemy-dot blue"></span>
+            </div>
+            <div class="enemy-hp-track">
+              <div class="enemy-hp-fill blue" id="enemy-hp-1"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top Right: Quick Utility Buttons -->
+        <div class="hud-top-right">
+          <button id="btn-mute" class="icon-pill" title="Toggle Sound">🔊</button>
+          <button id="btn-roster-ingame" class="icon-pill" title="Customize Kirkwood Buddies">👥 Buddies</button>
+          <button id="btn-restart-ingame" class="icon-pill" title="Restart Brawl">↻</button>
+        </div>
+
+        <!-- Bottom Left: Movement / Takedown Keys -->
+        <div class="hud-bottom-left">
+          <div class="key-group">
+            <span class="key-label">MOVE</span>
+            <div class="wasd-grid">
+              <span class="key-cap w">W</span>
+              <div class="wasd-row">
+                <span class="key-cap">A</span>
+                <span class="key-cap">S</span>
+                <span class="key-cap">D</span>
+              </div>
+            </div>
+          </div>
+          <div class="key-group">
+            <span class="key-cap f-key" id="hud-key-f">F</span>
+            <span class="key-label">TAKEDOWN</span>
+          </div>
+          <div class="key-group">
+            <span class="key-cap space-key">SPACE</span>
+            <span class="key-label">DODGE</span>
+          </div>
+        </div>
+
+        <!-- Bottom Center: Contextual Action Hint & Dialogue Subtitle -->
+        <div class="hud-bottom-center">
+          <div id="dialogue-banner" class="dialogue-banner hidden">
+            <span id="dialogue-speaker" class="dialogue-speaker"></span>
+            <span id="dialogue-text" class="dialogue-text"></span>
+          </div>
+          <div id="action-hint" class="action-hint hidden">
+            <span class="hint-key" id="action-hint-key">Right-click</span>
+            <span id="action-hint-text">He is dazed. Grab and throw him</span>
+          </div>
+        </div>
+
+        <!-- Bottom Right: Combat Icons -->
+        <div class="hud-bottom-right">
+          <div class="combat-btn" id="hud-btn-punch">
+            <span class="combat-label">PUNCH</span>
+            <span class="combat-circle">LMB</span>
+          </div>
+          <div class="combat-btn" id="hud-btn-shove">
+            <span class="combat-label">SHOVE / GRAB</span>
+            <span class="combat-circle">RMB</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Title / Start Overlay -->
+      <div id="title-screen" class="overlay-screen">
+        <div class="title-card">
+          <div class="if-logo-badge">
+            <img src="./ice-and-fuel-logo.jpg" alt="Kirkwood Ice &amp; Fuel Company Neon Logo" class="if-logo-img" />
+          </div>
+          <div class="neon-eyebrow">215 N KIRKWOOD RD · AN EATING &amp; DRINKING ESTABLISHMENT</div>
+          <h1 class="game-title">LAST CALL <span>BRAWLER</span></h1>
+          <p class="game-subtitle">
+            It's 12:58 AM at Kirkwood's finest dive. Grab a cold one at the bar, wait for the lights to flicker, and settle the tab with your buddies before last call.
+          </p>
+
+          <!-- 1-Tap Play-As Fighter Selector -->
+          <div class="fighter-picker-wrap">
+            <div class="fighter-picker-label">PLAY AS YOUR BUDDY</div>
+            <div id="fighter-select-strip" class="fighter-select-strip" role="radiogroup" aria-label="Choose your fighter">
+              <button type="button" class="fighter-chip selected" data-fighter-id="player" aria-pressed="true">WALLA</button>
+              <button type="button" class="fighter-chip" data-fighter-id="enemy1" aria-pressed="false">PEPS</button>
+              <button type="button" class="fighter-chip" data-fighter-id="enemy2" aria-pressed="false">CHIP HARNESS</button>
+              <button type="button" class="fighter-chip" data-fighter-id="enemy3" aria-pressed="false">BOR</button>
+              <button type="button" class="fighter-chip" data-fighter-id="enemy4" aria-pressed="false">APEPS</button>
+              <button type="button" class="fighter-chip" data-fighter-id="enemy5" aria-pressed="false">FREY</button>
+              <button type="button" class="fighter-chip" data-fighter-id="enemy6" aria-pressed="false">VIETPETE</button>
+              <button type="button" class="fighter-chip" data-fighter-id="buddy3" aria-pressed="false">EBAUMS</button>
+              <button type="button" class="fighter-chip" data-fighter-id="buddy4" aria-pressed="false">KOWIESKI</button>
+              <button type="button" class="fighter-chip" data-fighter-id="buddy5" aria-pressed="false">DAG</button>
+              <button type="button" class="fighter-chip" data-fighter-id="buddy6" aria-pressed="false">JAY</button>
+            </div>
+          </div>
+
+          <div class="controls-preview">
+            <div><strong>WASD</strong> Move</div>
+            <div><strong>Left Click / J</strong> 3-Hit Punch</div>
+            <div><strong>Right Click / K</strong> Shove &amp; Grab-Throw</div>
+            <div><strong>F / E</strong> Bar Environmental Takedown</div>
+            <div><strong>Space</strong> Quick Step Dodge</div>
+            <div><strong>Q / Drag</strong> Rotate Camera</div>
+          </div>
+
+          <div class="title-actions">
+            <button id="btn-play" class="btn-primary">WALK INTO ICE &amp; FUEL</button>
+            <button id="btn-open-roster" class="btn-secondary">👥 Customize Buddies</button>
+            <button id="btn-share-title" class="btn-whatsapp">📲 Share on WhatsApp</button>
+          </div>
+          <div class="title-footnote">
+            Pick any Kirkwood legend above or tap <strong>Customize Buddies</strong> anytime to swap names &amp; face photos.
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory / Defeat Overlay -->
+      <div id="end-screen" class="overlay-screen hidden">
+        <div class="end-card">
+          <div id="end-eyebrow" class="neon-eyebrow">BAR TAB SETTLED</div>
+          <h2 id="end-title" class="end-title">LAST CALL CHAMPION</h2>
+          <p id="end-subtitle" class="end-subtitle"></p>
+          <div class="end-stats" id="end-stats"></div>
+          <div class="title-actions">
+            <button id="btn-rematch" class="btn-primary">RUN IT BACK</button>
+            <button id="btn-share-whatsapp" class="btn-whatsapp">📲 Share Score on WhatsApp</button>
+            <button id="btn-end-roster" class="btn-secondary">👥 Edit Buddies</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Buddy Roster & Face Photo Customizer Modal -->
+      <div id="roster-modal" class="modal-backdrop hidden">
+        <div class="modal-panel">
+          <div class="modal-header">
+            <div>
+              <h2>Kirkwood Crew Roster</h2>
+              <p>Pick who you play as, upload real buddy photos, or edit names &amp; shirts — changes update the 3D bar live.</p>
+            </div>
+            <button id="btn-close-roster" class="modal-close" aria-label="Close roster">✕</button>
+          </div>
+          <div id="roster-grid" class="roster-grid"></div>
+          <div class="modal-footer">
+            <button id="btn-reset-roster" class="btn-ghost">Reset Default Crew</button>
+            <button id="btn-apply-roster" class="btn-primary small">Done &amp; Return to Bar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>
