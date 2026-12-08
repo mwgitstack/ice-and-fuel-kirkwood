@@ -279,6 +279,14 @@ export class BarCharacter {
     this.chestMesh.receiveShadow = true;
     this.torso.add(this.chestMesh);
 
+    // Rounded heavyweight beer belly mesh for absolute units like BRAD & MULESY!
+    this.bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.245, 16, 14), shirtMat);
+    this.bellyMesh.scale.set(1.06, 0.92, 0.98);
+    this.bellyMesh.position.set(0, 0.16, 0.085);
+    this.bellyMesh.castShadow = true;
+    this.bellyMesh.visible = false;
+    this.torso.add(this.bellyMesh);
+
     // Crisp shirt bottom hem overlapping the belt line
     this.shirtHem = new THREE.Mesh(geo.hem, trimMat);
     this.shirtHem.position.y = 0.045;
@@ -611,6 +619,43 @@ export class BarCharacter {
     });
     this.headGroup.add(this.hairBaldGroup);
 
+    // --- VOLUMETRIC HAIRSTYLE 6: JET-BLACK SPIKY HAIR (BRAD!) ---
+    this.hairSpikyGroup = new THREE.Group();
+    const spikyBase = new THREE.Mesh(
+      new THREE.SphereGeometry(0.17, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      hairMat
+    );
+    spikyBase.scale.set(0.95, 1.1, 1.05);
+    spikyBase.position.set(0, 0.025, -0.015);
+    spikyBase.rotation.x = -0.22;
+    this.hairSpikyGroup.add(spikyBase);
+
+    const spikeGeo = new THREE.ConeGeometry(0.036, 0.115, 6);
+    const spikeSpecs = [
+      // Front-top row of sharp spikes
+      [-0.08, 0.2, 0.08, 0.35, 0, 0.32],
+      [-0.025, 0.225, 0.09, 0.4, 0, 0.1],
+      [0.035, 0.225, 0.09, 0.4, 0, -0.12],
+      [0.085, 0.195, 0.075, 0.32, 0, -0.36],
+      // Center crown spikes
+      [-0.095, 0.195, 0.01, 0.08, 0, 0.42],
+      [-0.03, 0.23, 0.015, 0.08, 0, 0.12],
+      [0.035, 0.23, 0.015, 0.08, 0, -0.14],
+      [0.095, 0.195, 0.01, 0.08, 0, -0.42],
+      // Back crown spikes
+      [-0.06, 0.19, -0.065, -0.35, 0, 0.28],
+      [0.0, 0.21, -0.075, -0.4, 0, 0],
+      [0.06, 0.19, -0.065, -0.35, 0, -0.28],
+    ];
+    spikeSpecs.forEach(([sx, sy, sz, rx, ry, rz]) => {
+      const sp = new THREE.Mesh(spikeGeo, hairMat);
+      sp.position.set(sx, sy, sz);
+      sp.rotation.set(rx, ry, rz);
+      sp.castShadow = true;
+      this.hairSpikyGroup.add(sp);
+    });
+    this.headGroup.add(this.hairSpikyGroup);
+
     // Beanie hat option
     this.beanieGroup = new THREE.Group();
     const beanieCrown = new THREE.Mesh(
@@ -939,6 +984,16 @@ export class BarCharacter {
       this.shirtHem.scale.set(1.0, 1.0, 1.0);
     }
 
+    // Heavyweight rounded belly visibility (BRAD & MULESY!)
+    if (p.belly) {
+      const bs = typeof p.belly === 'number' ? p.belly : 1.0;
+      this.bellyMesh.visible = true;
+      this.bellyMesh.scale.set(1.06 * bs, 0.92 * bs, 0.98 * bs);
+      this.bellyMesh.position.set(0, 0.16, 0.075 + bs * 0.02);
+    } else {
+      this.bellyMesh.visible = false;
+    }
+
     // Volumetric 3D beard, sunglasses & clear glasses visibility
     this.beardGroup.visible = Boolean(p.beard && p.gender !== 'female');
     this.sunglassesGroup.visible = Boolean(p.sunglasses);
@@ -954,8 +1009,14 @@ export class BarCharacter {
     this.hairSweptGroup.visible = !hasHat && style === 'swept';
     this.hairWavyGroup.visible = !hasHat && style === 'wavy';
     this.hairBaldGroup.visible = !hasHat && style === 'bald';
+    this.hairSpikyGroup.visible = !hasHat && style === 'spiky';
     this.hairShortGroup.visible =
-      !hasHat && style !== 'curly' && style !== 'swept' && style !== 'wavy' && style !== 'bald';
+      !hasHat &&
+      style !== 'curly' &&
+      style !== 'swept' &&
+      style !== 'wavy' &&
+      style !== 'bald' &&
+      style !== 'spiky';
 
     // Height & build scaling (keep head naturally proportioned even on tall/lean or stocky builds)
     const h = p.height || 1.0;
