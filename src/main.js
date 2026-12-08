@@ -1,0 +1,1897 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+import { loadRoster } from './config/roster.js';
+import { buildIceAndFuelBar } from './scene/iceAndFuelBar.js';
+import { BarCharacter } from './entities/character.js';
+import { SkylarStarboi } from './entities/skylarFairy.js';
+import { createBuschLightCanTexture } from './textures/proceduralTextures.js';
+import { SoundEngine } from './audio/soundEngine.js';
+import { VfxSystem } from './game/vfx.js';
+import { triggerHaptic, getComboRank, isComboMilestone, pickRandomLine } from './game/combatJuice.js';
+import { HudController } from './ui/hud.js';
+import { RosterModal } from './ui/rosterModal.js';
+import { TouchControls, isTouchDevice } from './mobile/touchControls.js';
+import { shareToWhatsApp } from './mobile/shareCard.js';
+
+// ============================================================================
+// RENDERER, SCENE, CAMERA & MOBILE-ADAPTIVE POST-PROCESSING
+// ============================================================================
+const isMobilePerf = isTouchDevice() || window.innerWidth <= 900;
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: !isMobilePerf,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobilePerf ? 1.5 : 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0a0e);
+scene.fog = new THREE.FogExp2(0x140f12, 0.036);
+
+function getTargetFov() {
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  if (aspect < 0.78) return 60; // Portrait phone: wide FOV so the whole brawl stays framed!
+  if (aspect < 1.1) return 54;
+  return 48;
+}
+
+const camera = new THREE.PerspectiveCamera(getTargetFov(), window.innerWidth / window.innerHeight, 0.1, 60);
+camera.position.set(0.2, 2.75, 5.9);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  isMobilePerf ? 0.28 : 0.34,
+  0.55,
+  0.78
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+// ============================================================================
+// BUILD KIRKWOOD ICE & FUEL BAR + CHARACTERS
+// ============================================================================
+const bar = buildIceAndFuelBar(scene);
+const skylar = new SkylarStarboi(scene);
+const sound = new SoundEngine();
+const vfx = new VfxSystem(scene);
+const hud = new HudController();
+const roster = loadRoster();
+
+// Wire ambient glass shattering whenever beer bottles or pint glasses smash!
+bar.setOnGlassShatter((pos, tintHex) => {
+  sound.playGlassCrash();
+  vfx.spawnGlassShards(pos, tintHex, 18);
+  vfx.spawnBeerSpray(pos, 10);
+});
+
+// Unlock Web Audio cleanly on first user gesture (crucial for iOS Safari & Android Chrome!)
+const unlockAudioOnce = () => sound.unlock();
+window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
+window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
+window.addEventListener('keydown', unlockAudioOnce, { passive: true });
+
+const characters = {};
+for (const profile of roster) {
+  characters[profile.id] = new BarCharacter(profile, scene);
+}
+
+const bartender = characters.bartender;
+const chud = characters.chud;
+const allCharactersList = Object.values(characters);
+
+// Reusable 3D Busch Light Can projectile that CHUD chucks at the player at 30s!
+const buschCanTex = createBuschLightCanTexture();
+const buschCanGroup = new THREE.Group();
+const canBody = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.055, 0.055, 0.19, 14),
+  new THREE.MeshStandardMaterial({
+    map: buschCanTex,
+    emissiveMap: buschCanTex,
+    emissive: 0x8ad4ff,
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+    metalness: 0.6,
+  })
+);
+buschCanGroup.add(canBody);
+const canTop = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.052, 0.054, 0.012, 14),
+  new THREE.MeshStandardMaterial({ color: 0xdce4ec, roughness: 0.2, metalness: 0.9 })
+);
+canTop.position.y = 0.098;
+buschCanGroup.add(canTop);
+buschCanGroup.visible = false;
+scene.add(buschCanGroup);
+
+const thrownCan = {
+  active: false,
+  vel: new THREE.Vector3(),
+  life: 0,
+};
+
+function launchBuschLightAtPlayer(fromPos) {
+  buschCanGroup.position.copy(fromPos);
+  buschCanGroup.visible = true;
+  const target = player.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+  const dx = target.x - fromPos.x;
+  const dz = target.z - fromPos.z;
+  const dist = Math.max(1.5, Math.hypot(dx, dz));
+  const flightTime = Math.min(0.85, Math.max(0.42, dist / 9.5));
+  thrownCan.vel.set(dx / flightTime, (target.y - fromPos.y + 0.5 * 9.8 * flightTime * flightTime) / flightTime, dz / flightTime);
+  thrownCan.active = true;
+  thrownCan.life = 2.0;
+}
+
+// Dynamic Play-As-Any-Buddy role assignments!
+let selectedPlayableId = 'player';
+let player = characters.player;
+let coreRivals = [characters.enemy1, characters.enemy2];
+let barPatrons = [];
+let enemies = [...coreRivals];
+const MAX_ACTIVE_FIGHTERS = 4;
+
+// Seat fallback coordinates if default WALLA (who normally stands) becomes an NPC/rival
+const FALLBACK_SEATS = [
+  [-3.3, -1.03, 0.15],
+  [3.6, -2.25, 0.25],
+  [-2.1, -1.03, -0.1],
+  [5.2, 0.2, -1.2],
+];
+
+function assignRolesForPlayable(playableId) {
+  if (!characters[playableId] || playableId === 'bartender') playableId = 'player';
+  selectedPlayableId = playableId;
+  player = characters[playableId];
+
+  // Core rivals are PEPS & CHIP HARNESS; if user plays as one of them, WALLA steps in as rival!
+  const rivalIds = ['enemy1', 'enemy2'].map((rid) => (rid === playableId ? 'player' : rid));
+  coreRivals = rivalIds.map((rid) => characters[rid]);
+
+  // Everyone else (except bartender and hidden surprise intruder CHUD) is a chilling bar patron!
+  barPatrons = allCharactersList.filter(
+    (ch) => ch !== player && !coreRivals.includes(ch) && ch !== bartender && !(ch.profile.hiddenUntilTrigger && ch !== player)
+  );
+
+  // Sync roles cleanly for HUD coloring & character windup telegraphs
+  player.profile.role = 'player';
+  coreRivals[0].profile.role = 'enemy';
+  coreRivals[0].profile.accent = 'orange';
+  coreRivals[1].profile.role = 'enemy';
+  coreRivals[1].profile.accent = 'blue';
+  barPatrons.forEach((p, idx) => {
+    p.profile.role = 'regular';
+    p.profile.accent = idx % 2 === 0 ? 'orange' : 'blue';
+  });
+  bartender.profile.role = 'bartender';
+
+  enemies = [...coreRivals];
+
+  // Sync Title Screen fighter-select chips
+  document.querySelectorAll('#fighter-select-strip .fighter-chip').forEach((btn) => {
+    const active = btn.dataset.fighterId === playableId;
+    btn.classList.toggle('selected', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function positionAmbientBuddies() {
+  barPatrons.forEach((patron, idx) => {
+    const [sx, sz, facing] = patron.profile.seatPos || FALLBACK_SEATS[idx % FALLBACK_SEATS.length];
+    patron.maxHp = patron.profile.maxHp || 135;
+    patron.resetForMatch(sx, sz, facing);
+    patron.state = patron.profile.seatMode === 'standing' ? 'idle' : 'seated';
+    patron.heldPint.visible = patron.state === 'seated';
+    patron.provoked = false;
+  });
+
+  const [bx, bz, bFacing] = bartender.profile.seatPos || [-2.9, -3.15, 0];
+  bartender.maxHp = 999;
+  bartender.resetForMatch(bx, bz, bFacing);
+  bartender.state = 'bartender';
+
+  // Hide CHUD outside the bar entrance until 30 seconds into the fight!
+  if (chud && chud !== player) {
+    chud.maxHp = chud.profile.maxHp || 175;
+    chud.resetForMatch(-6.6, 2.35, 1.3);
+    chud.root.visible = false;
+  }
+  if (player) player.root.visible = true;
+  coreRivals.forEach((r) => {
+    r.root.visible = true;
+  });
+  thrownCan.active = false;
+  buschCanGroup.visible = false;
+}
+
+// Roster Customizer Modal (with Play-As callback!)
+const rosterModal = new RosterModal(
+  roster,
+  (updatedRoster) => {
+    for (const p of updatedRoster) {
+      if (characters[p.id]) {
+        characters[p.id].applyProfile(p);
+      }
+    }
+    // Sync chip names if user renamed a featured buddy!
+    document.querySelectorAll('#fighter-select-strip .fighter-chip').forEach((btn) => {
+      const p = updatedRoster.find((x) => x.id === btn.dataset.fighterId);
+      if (p) btn.textContent = p.name;
+    });
+  },
+  (chosenId) => {
+    sound.playButtonTap();
+    assignRolesForPlayable(chosenId);
+    hud.showToast(`Playing as ${player.profile.name}!`);
+    if (game.phase === 'fighting' || game.phase === 'intro') {
+      startMatch();
+    } else {
+      positionAmbientBuddies();
+    }
+  }
+);
+
+assignRolesForPlayable('player');
+rosterModal.setSelectedPlayable('player');
+positionAmbientBuddies();
+
+// Wire Title Screen Fighter Picker Strip
+document.querySelectorAll('#fighter-select-strip .fighter-chip').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    sound.unlock();
+    sound.playButtonTap();
+    triggerHaptic('tap');
+    const id = btn.dataset.fighterId;
+    assignRolesForPlayable(id);
+    rosterModal.setSelectedPlayable(id);
+    positionAmbientBuddies();
+    hud.showToast(`Selected ${player.profile.name}!`);
+  });
+});
+
+// ============================================================================
+// GAME STATE
+// ============================================================================
+const game = {
+  phase: 'title', // title | intro | blackout | fighting | celebration | victory | defeat
+  timer: 240,
+  introTimer: 0,
+  blackoutTimer: 0,
+  celebrationTimer: 0,
+  celebrationWon: false,
+  winnerChar: null,
+  lightLevel: 1.0,
+  barTab: 20,
+  tokens: 3,
+  combo: 0,
+  comboDecay: 0,
+  maxCombo: 0,
+  takedownCount: 0,
+  hitstop: 0,
+  cameraShake: 0,
+  camYawOffset: 0,
+  grabbedEnemy: null,
+  activeTakedown: null,
+  pintConsumed: false,
+  batSwingsLeft: 0,
+  batRespawnTimer: 0,
+  fightElapsed: 0,
+  nextSkylarTime: 15.0,
+  skylarPasses: 0,
+  chudEntered: false,
+};
+
+// ============================================================================
+// MOBILE TOUCH CONTROLS + KEYBOARD / MOUSE INPUT
+// ============================================================================
+const touchControls = new TouchControls({
+  onPunch: () => {
+    if (!rosterModal.isOpen() && (game.phase === 'intro' || game.phase === 'fighting')) {
+      triggerPunch();
+    }
+  },
+  onShove: () => {
+    if (!rosterModal.isOpen() && (game.phase === 'intro' || game.phase === 'fighting')) {
+      triggerShoveOrGrab();
+    }
+  },
+  onDodge: () => {
+    if (!rosterModal.isOpen() && (game.phase === 'intro' || game.phase === 'fighting')) {
+      triggerDodge();
+    }
+  },
+  onInteract: () => {
+    if (!rosterModal.isOpen() && (game.phase === 'intro' || game.phase === 'fighting')) {
+      triggerInteractOrTakedown();
+    }
+  },
+  onCameraDrag: (dx) => {
+    if (game.phase === 'intro' || game.phase === 'fighting') {
+      game.camYawOffset = THREE.MathUtils.clamp(game.camYawOffset - dx * 0.0045, -0.55, 0.55);
+    }
+  },
+  onFirstTouch: () => sound.unlock(),
+});
+
+const keys = {};
+let isDraggingCam = false;
+let lastMouseX = 0;
+
+window.addEventListener('keydown', (e) => {
+  const code = e.code;
+  keys[code] = true;
+
+  if (rosterModal.isOpen()) return;
+  if (game.phase !== 'intro' && game.phase !== 'fighting') return;
+
+  if (code === 'KeyJ') triggerPunch();
+  if (code === 'KeyK') triggerShoveOrGrab();
+  if (code === 'KeyF' || code === 'KeyE') triggerInteractOrTakedown();
+  if (code === 'Space' || code === 'ShiftLeft') {
+    e.preventDefault();
+    triggerDodge();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  if (rosterModal.isOpen()) return;
+  if (game.phase !== 'intro' && game.phase !== 'fighting') return;
+
+  if (e.button === 0) {
+    triggerPunch();
+  } else if (e.button === 2) {
+    triggerShoveOrGrab();
+  } else if (e.button === 1) {
+    isDraggingCam = true;
+    lastMouseX = e.clientX;
+  }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (isDraggingCam) {
+    const dx = e.clientX - lastMouseX;
+    lastMouseX = e.clientX;
+    game.camYawOffset = THREE.MathUtils.clamp(game.camYawOffset - dx * 0.005, -0.55, 0.55);
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  isDraggingCam = false;
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+hud.onPromptClick = () => {
+  if (game.phase === 'intro' || game.phase === 'fighting') {
+    triggerInteractOrTakedown();
+  }
+};
+
+// UI Buttons & WhatsApp Sharing
+const titleScreen = document.getElementById('title-screen');
+const endScreen = document.getElementById('end-screen');
+
+document.getElementById('btn-play')?.addEventListener('click', () => {
+  sound.unlock();
+  sound.playButtonTap();
+  triggerHaptic('tap');
+  startMatch();
+});
+document.getElementById('btn-rematch')?.addEventListener('click', () => {
+  sound.unlock();
+  sound.playButtonTap();
+  triggerHaptic('tap');
+  startMatch();
+});
+document.getElementById('btn-restart-ingame')?.addEventListener('click', () => {
+  sound.playButtonTap();
+  startMatch();
+});
+
+document.getElementById('btn-open-roster')?.addEventListener('click', () => {
+  sound.playButtonTap();
+  rosterModal.open();
+});
+document.getElementById('btn-roster-ingame')?.addEventListener('click', () => {
+  sound.playButtonTap();
+  rosterModal.open();
+});
+document.getElementById('btn-end-roster')?.addEventListener('click', () => {
+  sound.playButtonTap();
+  rosterModal.open();
+});
+
+document.getElementById('btn-share-title')?.addEventListener('click', async () => {
+  sound.unlock();
+  sound.playButtonTap();
+  triggerHaptic('tap');
+  await shareToWhatsApp({ playerName: player.profile.name, directWhatsApp: !isTouchDevice() });
+});
+
+document.getElementById('btn-share-whatsapp')?.addEventListener('click', async () => {
+  sound.unlock();
+  sound.playButtonTap();
+  triggerHaptic('tap');
+  await shareToWhatsApp({
+    playerName: player.profile.name,
+    won: game.celebrationWon,
+    barTab: game.barTab,
+    maxCombo: game.maxCombo,
+    takedownCount: game.takedownCount,
+    directWhatsApp: !isTouchDevice(),
+  });
+});
+
+const btnMute = document.getElementById('btn-mute');
+btnMute?.addEventListener('click', () => {
+  const m = sound.toggleMute();
+  btnMute.textContent = m ? '🔇' : '🔊';
+});
+
+// ============================================================================
+// MATCH LIFECYCLE
+// ============================================================================
+function startMatch() {
+  sound.unlock();
+  sound.startJukebox();
+
+  titleScreen.classList.add('hidden');
+  endScreen.classList.add('hidden');
+  hud.setVisible(true);
+
+  assignRolesForPlayable(selectedPlayableId);
+  bar.resetProps();
+  skylar.reset();
+  enemies = [...coreRivals];
+  positionAmbientBuddies();
+
+  player.maxHp = Math.max(160, player.profile.maxHp || 160);
+  player.resetForMatch(-1.4, 1.35, -Math.PI * 0.85);
+  player.hasBat = false;
+  player.heldBat.visible = false;
+  player.hasBottle = false;
+  player.heldBottle.visible = false;
+  player.heldPint.visible = false;
+
+  coreRivals[0].maxHp = Math.max(195, coreRivals[0].profile.maxHp || 215);
+  coreRivals[0].resetForMatch(-4.1, 0.75, Math.PI * 0.45);
+  coreRivals[1].maxHp = Math.max(190, coreRivals[1].profile.maxHp || 205);
+  coreRivals[1].resetForMatch(2.5, 0.25, -Math.PI * 0.55);
+
+  game.phase = 'intro';
+  game.timer = 240;
+  game.introTimer = 7.0;
+  game.blackoutTimer = 0;
+  game.celebrationTimer = 0;
+  game.winnerChar = null;
+  game.lightLevel = 1.0;
+  game.barTab = 20;
+  game.tokens = 3;
+  game.combo = 0;
+  game.maxCombo = 0;
+  game.takedownCount = 0;
+  game.hitstop = 0;
+  game.cameraShake = 0;
+  game.camYawOffset = 0;
+  game.grabbedEnemy = null;
+  game.activeTakedown = null;
+  game.pintConsumed = false;
+  game.batSwingsLeft = 0;
+  game.batRespawnTimer = 0;
+  game.fightElapsed = 0;
+  game.nextSkylarTime = 15.0;
+  game.skylarPasses = 0;
+  game.chudEntered = false;
+
+  hud.setBlackout(0);
+  hud.showDialogue(bartender.profile.name, "Cold one's on the bar if you need a boost before last call!", 4.2);
+}
+
+function beginBlackoutToFight() {
+  if (game.phase !== 'intro') return;
+  game.phase = 'blackout';
+  game.blackoutTimer = 1.15;
+  sound.playRecordScratch();
+  hud.showDialogue(bartender.profile.name, "LAST CALL, KIRKWOOD! SETTLE YOUR TAB!", 3.2);
+}
+
+function finishMatch(won) {
+  if (game.phase === 'celebration' || game.phase === 'victory' || game.phase === 'defeat') return;
+
+  const winner = won ? player : enemies.find((e) => e.state !== 'ko') || enemies[0];
+
+  game.phase = 'celebration';
+  game.celebrationWon = won;
+  game.celebrationTimer = 0;
+  game.winnerChar = winner;
+  game.activeTakedown = null;
+  game.grabbedEnemy = null;
+
+  winner.state = 'chug';
+  winner.chugTimer = 0;
+  winner.velocity.set(0, 0, 0);
+  winner.isDazed = false;
+  winner.hasBat = false;
+  winner.heldBat.visible = false;
+  winner.hasBottle = false;
+  winner.heldBottle.visible = false;
+  winner.heldPint.visible = true;
+  winner.heldPintBeer.scale.y = 1;
+  winner.heldPintBeer.position.y = 0.05;
+  winner.heldPintFoam.position.y = 0.145;
+  winner.targetFacing = 0;
+  winner.facingAngle = 0;
+
+  hud.setVisible(false);
+  touchControls.setVisible(false);
+  sound.playChugCelebration();
+  triggerHaptic('chug');
+  cheerRegulars();
+
+  const eyebrow = document.getElementById('end-eyebrow');
+  const title = document.getElementById('end-title');
+  const sub = document.getElementById('end-subtitle');
+  const stats = document.getElementById('end-stats');
+
+  if (won) {
+    eyebrow.textContent = 'ICE & FUEL · TAB SETTLED';
+    title.textContent = `${winner.profile.name} TAKES THE CROWN!`;
+    sub.textContent = `${winner.profile.name} cleared out Kirkwood Ice & Fuel Co. and earned a victory chug! The whole crew owes you a round of wings.`;
+  } else {
+    eyebrow.textContent = '1:30 AM · LAST CALL';
+    title.textContent = `${winner.profile.name} WINS THE BAR!`;
+    sub.textContent =
+      player.hp <= 0
+        ? `${winner.profile.name} chugs the victory pint over ${player.profile.name}. Shake it off and run it back!`
+        : `${bartender.profile.name} called last call before you finished the brawl. Put it on the tab and run it back!`;
+  }
+
+  stats.innerHTML = `
+    <div class="stat-tile"><div class="val">$${game.barTab}</div><div class="lbl">Bar Tab Won</div></div>
+    <div class="stat-tile"><div class="val">${game.maxCombo}x</div><div class="lbl">Best Combo</div></div>
+    <div class="stat-tile"><div class="val">${game.takedownCount}</div><div class="lbl">Bar Takedowns</div></div>
+  `;
+}
+
+// ============================================================================
+// COMBAT, BUMP-TO-PROVOKE (MAX 4 ACTIVE), BAT & TAKEDOWNS
+// ============================================================================
+function getAllSeatedBystanders() {
+  return barPatrons.filter((p) => !enemies.includes(p));
+}
+
+function getStandingActiveCount() {
+  return enemies.filter((e) => e.state !== 'ko').length;
+}
+
+function tryProvokePatron(patron, reason = 'bump') {
+  if (!patron || patron === bartender || patron === player) return false;
+  if (patron.state === 'ko' || enemies.includes(patron)) return false;
+
+  if (getStandingActiveCount() >= MAX_ACTIVE_FIGHTERS) {
+    return false;
+  }
+
+  if (patron.state === 'seated') {
+    patron.heldPint.visible = false;
+    sound.playGlassCrash();
+    bar.knockPropsNear(patron.position, 1.3, 3.2);
+    const outZ = patron.position.z < -2.4 ? 0.95 : 0.75;
+    patron.position.z += outZ;
+  }
+
+  patron.provoked = true;
+  if (patron.state === 'seated') patron.state = 'idle';
+  patron.aiCooldown = 0.9 + Math.random() * 0.5;
+  enemies.push(patron);
+
+  sound.playCrowdOoh();
+  hud.spawnFloatingNumber(patron.getHeadWorldPosition(), 'JOINED BRAWL!', camera, 'heavy');
+  const tauntPool = patron.profile.lines?.taunt || [
+    `HEY! YOU BUMPED MY DRINK, ${player.profile.name}!`,
+    `WATCH IT! NOW YOU'RE DEALING WITH ${patron.profile.name}!`,
+    `YOU SPILLED MY BEER — LET'S GO!`,
+  ];
+  const line =
+    reason === 'bump'
+      ? `Hey! Watch it — ${pickRandomLine(tauntPool, "Let's go!")}`
+      : pickRandomLine(tauntPool, "Let's go!");
+  hud.showDialogue(patron.profile.name, line, 2.8);
+  return true;
+}
+
+function canPickupBat() {
+  if (!bar.pickupBat.visible || player.hasBat || game.activeTakedown) return false;
+  const d = Math.hypot(player.position.x - bar.pickupBat.position.x, player.position.z - bar.pickupBat.position.z);
+  return d < 2.2;
+}
+
+function getNearestEnemy(maxDist = 99, onlyStanding = false, includeAllNpcs = false) {
+  let best = null;
+  let bestD = maxDist;
+  const pool = includeAllNpcs ? [...enemies, ...getAllSeatedBystanders(), bartender] : enemies;
+  for (const en of pool) {
+    if (en.state === 'ko') continue;
+    if (onlyStanding && en.state === 'knockdown') continue;
+    const d = player.position.distanceTo(en.position);
+    if (d < bestD) {
+      bestD = d;
+      best = en;
+    }
+  }
+  return best;
+}
+
+function findAvailableHotspot() {
+  if (game.phase !== 'fighting' || game.activeTakedown) return null;
+
+  const targets = [...enemies, ...getAllSeatedBystanders().filter((r) => r.provoked && r.state !== 'seated')];
+  for (const hs of bar.hotspots) {
+    const pDist = Math.hypot(player.position.x - hs.pos.x, player.position.z - hs.pos.z);
+    if (pDist > hs.triggerRadius) continue;
+
+    for (const en of targets) {
+      if (en.state === 'ko' || en.state === 'knockdown') continue;
+      const eDist = Math.hypot(en.position.x - hs.pos.x, en.position.z - hs.pos.z);
+      const peDist = player.position.distanceTo(en.position);
+      if (eDist < hs.triggerRadius + 1.15 && peDist < 2.65) {
+        return { hotspot: hs, target: en };
+      }
+    }
+  }
+  return null;
+}
+
+function registerComboHit(amount = 1) {
+  game.combo += amount;
+  game.maxCombo = Math.max(game.maxCombo, game.combo);
+  game.comboDecay = 3.0;
+  if (isComboMilestone(game.combo)) {
+    sound.playComboMilestone(game.combo);
+    triggerHaptic('milestone');
+    const rank = getComboRank(game.combo);
+    if (rank) {
+      hud.spawnFloatingNumber(player.getHeadWorldPosition(), rank.label, camera, 'heavy');
+    }
+  }
+}
+
+function triggerPunch() {
+  if (game.activeTakedown || player.state === 'hit' || player.state === 'knockdown' || player.state === 'ko') return;
+
+  if (game.grabbedEnemy) {
+    throwGrabbedEnemy();
+    return;
+  }
+
+  if (player.state === 'punch' && player.stateTimer > 0.12) return;
+
+  hud.pulseButton('punch');
+  player.comboStep = (player.comboStep % 3) + 1;
+  sound.playWhoosh(player.hasBat || player.comboStep === 3);
+
+  player.comboResetTimer = 0.95;
+  player.state = 'punch';
+  player.stateTimer = player.comboStep === 3 ? 0.36 : 0.27;
+  player.attackHasHit = false;
+
+  const target = getNearestEnemy(2.75, true, true);
+  if (target) {
+    const dx = target.position.x - player.position.x;
+    const dz = target.position.z - player.position.z;
+    player.targetFacing = Math.atan2(dx, dz);
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.95 && target !== bartender) {
+      player.velocity.x += (dx / dist) * 3.8;
+      player.velocity.z += (dz / dist) * 3.8;
+    }
+  }
+}
+
+function triggerShoveOrGrab() {
+  if (game.activeTakedown || player.state === 'hit' || player.state === 'knockdown' || player.state === 'ko') return;
+  hud.pulseButton('shove');
+
+  if (game.grabbedEnemy) {
+    throwGrabbedEnemy();
+    return;
+  }
+
+  const target = getNearestEnemy(2.2, true, true);
+  if (target && target !== bartender && target.isDazed) {
+    game.grabbedEnemy = target;
+    player.state = 'grab';
+    player.stateTimer = 2.0;
+    target.state = 'grabbed';
+    target.velocity.set(0, 0, 0);
+    sound.playWhoosh(true);
+    triggerHaptic('shove');
+    hud.showDialogue(player.profile.name, `Get over here, ${target.profile.name}!`, 1.6);
+    return;
+  }
+
+  if (player.state === 'shove' && player.stateTimer > 0.1) return;
+  sound.playWhoosh(false);
+  player.state = 'shove';
+  player.stateTimer = 0.34;
+  player.attackHasHit = false;
+
+  if (target) {
+    player.targetFacing = Math.atan2(target.position.x - player.position.x, target.position.z - player.position.z);
+  }
+}
+
+function throwGrabbedEnemy() {
+  const en = game.grabbedEnemy;
+  if (!en) return;
+  game.grabbedEnemy = null;
+
+  const fx = Math.sin(player.facingAngle);
+  const fz = Math.cos(player.facingAngle);
+
+  en.state = 'knockdown';
+  en.stateTimer = 1.55;
+  en.isDazed = false;
+  en.daze = 0;
+  en.velocity.set(fx * 11.5, 0, fz * 11.5);
+  en.hp = Math.max(0, en.hp - 24);
+  en.triggerHitFlash();
+
+  player.state = 'shove';
+  player.stateTimer = 0.32;
+
+  sound.playWoodSlam();
+  sound.playCrowdOoh();
+  triggerHaptic('heavy');
+  game.cameraShake = 0.24;
+  game.hitstop = 0.055;
+  game.barTab += 10;
+
+  hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'THROWN! -24', camera, 'heavy');
+  vfx.spawnHitBurst(en.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffae3d, 16, 5.2);
+  vfx.spawnDustPuff(en.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 10);
+  cheerRegulars();
+
+  if (en.hp <= 0) handleEnemyKO(en);
+}
+
+function triggerDodge() {
+  if (game.activeTakedown || game.grabbedEnemy || player.state === 'knockdown' || player.state === 'ko') return;
+  if (player.state === 'dodge') return;
+
+  sound.playDodgeWhoosh();
+  triggerHaptic('dodge');
+  vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.12, 0)), 8);
+
+  player.state = 'dodge';
+  player.stateTimer = 0.26;
+  player.invulnTimer = 0.36;
+
+  const moveDir = getMoveInputVector();
+  if (moveDir.lengthSq() > 0.01) {
+    player.velocity.x = moveDir.x * 9.5;
+    player.velocity.z = moveDir.z * 9.5;
+    player.targetFacing = Math.atan2(moveDir.x, moveDir.z);
+  } else {
+    player.velocity.x = Math.sin(player.facingAngle) * 8.5;
+    player.velocity.z = Math.cos(player.facingAngle) * 8.5;
+  }
+}
+
+function triggerInteractOrTakedown() {
+  // 1. Intro Cold One Pint Pickup (+30 HP Boost!)
+  if (game.phase === 'intro' && !game.pintConsumed) {
+    const d = Math.hypot(
+      player.position.x - bar.pickupPint.position.x,
+      player.position.z - (bar.pickupPint.position.z + 0.8)
+    );
+    if (d < 2.3) {
+      game.pintConsumed = true;
+      bar.pickupPint.visible = false;
+      player.maxHp = 190;
+      player.hp = 190;
+      sound.playPintDrink();
+      triggerHaptic('tap');
+      hud.spawnFloatingNumber(player.getHeadWorldPosition(), '+30 COLD ONE!', camera, 'heal');
+      hud.showDialogue(player.profile.name, "Ahhh, ice cold! Ready for last call.", 2.2);
+      setTimeout(() => beginBlackoutToFight(), 750);
+      return;
+    }
+  }
+
+  // 2. Pick up the Wooden Baseball Bat leaning at the bar corner!
+  if (canPickupBat()) {
+    bar.pickupBat.visible = false;
+    player.hasBat = true;
+    player.heldBat.visible = true;
+    player.hasBottle = false;
+    player.heldBottle.visible = false;
+    game.batSwingsLeft = 10;
+    sound.playWoodSlam();
+    triggerHaptic('bat');
+    hud.spawnFloatingNumber(player.getHeadWorldPosition(), 'BAT EQUIPPED! (10 SWINGS)', camera, 'heal');
+    hud.showDialogue(player.profile.name, "Batter up, Kirkwood!", 2.2);
+    return;
+  }
+
+  // 3. Choreographed Environmental Takedown!
+  const match = findAvailableHotspot();
+  if (match) {
+    const { hotspot, target } = match;
+    if (game.grabbedEnemy === target) game.grabbedEnemy = null;
+
+    game.activeTakedown = {
+      hotspot,
+      target,
+      timer: 0,
+      duration: 1.18,
+      impactDone: false,
+    };
+
+    player.state = 'takedown_atk';
+    target.state = 'takedown_vic';
+    player.velocity.set(0, 0, 0);
+    target.velocity.set(0, 0, 0);
+
+    const toHotspot = Math.atan2(hotspot.pos.x - player.position.x, hotspot.pos.z - player.position.z);
+    player.targetFacing = toHotspot;
+    player.facingAngle = toHotspot;
+    target.facingAngle = toHotspot + Math.PI;
+
+    const line = pickRandomLine(player.profile.lines?.takedown, 'WELCOME TO ICE & FUEL!');
+    hud.showDialogue(player.profile.name, line, 2.4);
+    sound.playWhoosh(true);
+    return;
+  }
+
+  // 4. Grab a smashable longneck beer bottle off the bar or table!
+  if (!player.hasBat && !player.hasBottle && !game.activeTakedown) {
+    const bottle = bar.findNearestBottle(player.position, 2.15);
+    if (bottle && bar.takeBottle(bottle)) {
+      player.hasBottle = true;
+      player.bottleTint = bottle.glassTint || 0xc97b28;
+      player.heldBottleGlassMat.color.setHex(player.bottleTint);
+      player.heldBottle.visible = true;
+      sound.playButtonTap();
+      triggerHaptic('tap');
+      hud.spawnFloatingNumber(player.getHeadWorldPosition(), 'BOTTLE GRABBED!', camera, 'heal');
+      hud.showDialogue(player.profile.name, "Somebody's about to wear this longneck!", 2.0);
+    }
+  }
+}
+
+function cheerRegulars() {
+  const cheering = getAllSeatedBystanders().filter((r) => r.state === 'seated');
+  cheering.forEach((r) => {
+    r.cheerTimer = 1.6;
+  });
+  if (cheering.length > 0 && Math.random() < 0.65) {
+    const buddy = cheering[Math.floor(Math.random() * cheering.length)];
+    const lines = buddy.profile.lines?.cheer || buddy.profile.lines?.taunt || ['GET HIM!'];
+    hud.showDialogue(buddy.profile.name, pickRandomLine(lines, 'GET HIM!'), 2.3);
+  }
+}
+
+function handleEnemyKO(en) {
+  en.hp = 0;
+  en.state = 'ko';
+  en.isDazed = false;
+  sound.playKO();
+  triggerHaptic('ko');
+  vfx.spawnKoBurst(en.position.clone().add(new THREE.Vector3(0, 1.15, 0)));
+  game.hitstop = 0.11;
+  game.cameraShake = 0.35;
+  if (enemies.includes(en)) {
+    game.barTab += 25;
+  }
+  hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'KNOCKOUT!', camera, 'heavy');
+  cheerRegulars();
+
+  if (enemies.every((e) => e.state === 'ko')) {
+    setTimeout(() => {
+      if (game.phase === 'fighting') finishMatch(true);
+    }, 1100);
+  }
+}
+
+// ============================================================================
+// COLLISION & MOVEMENT HELPERS
+// ============================================================================
+function getMoveInputVector() {
+  let ix = 0;
+  let iz = 0;
+  if (keys.KeyW || keys.ArrowUp) iz -= 1;
+  if (keys.KeyS || keys.ArrowDown) iz += 1;
+  if (keys.KeyA || keys.ArrowLeft) ix -= 1;
+  if (keys.KeyD || keys.ArrowRight) ix += 1;
+
+  // Blend in mobile virtual thumbstick vector cleanly!
+  const tv = touchControls.getMoveVector();
+  ix += tv.x;
+  iz += tv.z;
+
+  const v = new THREE.Vector3(ix, 0, iz);
+  const len = v.length();
+  if (len > 0.001) {
+    if (len > 1) v.divideScalar(len);
+    v.applyAxisAngle(new THREE.Vector3(0, 1, 0), game.camYawOffset);
+  }
+  return v;
+}
+
+function resolveEnvironmentCollisions(char) {
+  const b = bar.bounds;
+  char.position.x = THREE.MathUtils.clamp(char.position.x, b.minX, b.maxX);
+  char.position.z = THREE.MathUtils.clamp(char.position.z, b.minZ, b.maxZ);
+
+  const r = char.radius;
+  for (const box of bar.colliders) {
+    const closestX = THREE.MathUtils.clamp(char.position.x, box.minX, box.maxX);
+    const closestZ = THREE.MathUtils.clamp(char.position.z, box.minZ, box.maxZ);
+    const dx = char.position.x - closestX;
+    const dz = char.position.z - closestZ;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < r * r) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.0001) {
+        const push = r - dist;
+        char.position.x += (dx / dist) * push;
+        char.position.z += (dz / dist) * push;
+      } else {
+        char.position.z = box.maxZ + r;
+      }
+    }
+  }
+}
+
+function separateCharacters(list) {
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i];
+      const b = list[j];
+      if (a.state === 'ko' || b.state === 'ko' || a.state === 'grabbed' || b.state === 'grabbed') continue;
+      const dx = b.position.x - a.position.x;
+      const dz = b.position.z - a.position.z;
+      const dist = Math.hypot(dx, dz);
+      const minDist = a.radius + b.radius;
+      if (dist > 0.001 && dist < minDist) {
+        const overlap = (minDist - dist) * 0.5;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        a.position.x -= nx * overlap;
+        a.position.z -= nz * overlap;
+        b.position.x += nx * overlap;
+        b.position.z += nz * overlap;
+
+        if (a.state === 'knockdown' && a.velocity.length() > 4.5 && enemies.includes(b) && b.state !== 'knockdown') {
+          b.state = 'knockdown';
+          b.stateTimer = 1.2;
+          b.hp = Math.max(0, b.hp - 15);
+          b.velocity.set(nx * 5.5, 0, nz * 5.5);
+          b.triggerHitFlash();
+          sound.playPunch(3);
+          triggerHaptic('heavy');
+          vfx.spawnDustPuff(b.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 8);
+          hud.spawnFloatingNumber(b.getHeadWorldPosition(), 'STRIKE! -15', camera, 'heavy');
+          if (b.hp <= 0) handleEnemyKO(b);
+        }
+      }
+    }
+  }
+}
+
+// ============================================================================
+// MAIN UPDATE LOOP
+// ============================================================================
+const clock = new THREE.Clock();
+
+function updateTakedown(dt) {
+  const td = game.activeTakedown;
+  if (!td) return;
+
+  td.timer += dt;
+  const t = Math.min(1, td.timer / td.duration);
+  const { hotspot, target } = td;
+
+  const slamSpot = hotspot.pos.clone();
+  slamSpot.y = 0;
+
+  if (hotspot.id === 'surfboard') {
+    const board = bar.surfboardGroup;
+    if (t < 0.55) {
+      board.position.lerp(player.position.clone().add(new THREE.Vector3(0.4, 0.35, 0.2)), dt * 10);
+      board.rotation.z = THREE.MathUtils.lerp(board.rotation.z, 1.3, dt * 10);
+      board.rotation.y += dt * 12;
+    } else {
+      board.position.lerp(new THREE.Vector3(6.65, 0, -3.55), dt * 6);
+      board.rotation.set(-0.09, -0.58, 0);
+    }
+  } else if (hotspot.id === 'bar_counter') {
+    if (t < 0.65) {
+      target.position.x = THREE.MathUtils.lerp(target.position.x, hotspot.pos.x + (t - 0.3) * 2.2, dt * 8);
+      target.position.z = THREE.MathUtils.lerp(target.position.z, -1.2, dt * 10);
+    }
+  } else {
+    target.position.x = THREE.MathUtils.lerp(target.position.x, slamSpot.x, dt * 7);
+    target.position.z = THREE.MathUtils.lerp(target.position.z, slamSpot.z + 0.35, dt * 7);
+  }
+
+  if (!td.impactDone && t >= 0.52) {
+    td.impactDone = true;
+    game.hitstop = 0.09;
+    game.cameraShake = 0.34;
+    game.barTab += hotspot.tabBonus;
+    game.takedownCount += 1;
+    registerComboHit(2);
+
+    target.hp = Math.max(0, target.hp - hotspot.damage);
+    target.isDazed = false;
+    target.daze = 0;
+    target.triggerHitFlash();
+    hud.flashHit(false);
+    triggerHaptic('heavy');
+
+    sound.playWoodSlam();
+    sound.playCrowdOoh();
+    if (hotspot.id === 'draft_taps') {
+      sound.playBeerSpray();
+      vfx.spawnBeerSpray(hotspot.pos.clone().add(new THREE.Vector3(0, 0.1, 0.2)), 30);
+    } else if (hotspot.id === 'bar_counter') {
+      sound.playGlassCrash();
+      vfx.spawnWoodSplinters(hotspot.pos, 14);
+    } else if (hotspot.id === 'dining_table') {
+      sound.playTableScrape();
+      vfx.spawnWoodSplinters(hotspot.pos, 18);
+      vfx.spawnDustPuff(hotspot.pos.clone().setY(0.15), 12);
+    } else if (hotspot.id === 'jukebox') {
+      sound.playRecordScratch();
+      vfx.spawnHitBurst(hotspot.pos, 0x52d1ff, 22, 6.0);
+    } else if (hotspot.id === 'surfboard') {
+      sound.playBatCrack();
+      vfx.spawnWoodSplinters(hotspot.pos, 16);
+    }
+
+    const hitProp = bar.knockPropsNear(hotspot.pos, 2.8, 5.5);
+    if (hitProp) sound.playGlassCrash();
+
+    vfx.spawnHitBurst(hotspot.pos, 0xffc842, 22, 6.2);
+    hud.spawnFloatingNumber(target.getHeadWorldPosition(), `${hotspot.label}! -${hotspot.damage}`, camera, 'heavy');
+    cheerRegulars();
+  }
+
+  if (t >= 1) {
+    player.state = 'idle';
+    if (target.hp <= 0) {
+      handleEnemyKO(target);
+    } else {
+      target.state = 'knockdown';
+      target.stateTimer = 1.45;
+      const away = target.position.clone().sub(player.position);
+      away.y = 0;
+      if (away.lengthSq() < 0.01) away.set(0, 0, 1);
+      away.normalize();
+      target.velocity.set(away.x * 6.5, 0, away.z * 6.5);
+      vfx.spawnDustPuff(target.position.clone().add(new THREE.Vector3(0, 0.12, 0)), 10);
+    }
+    game.activeTakedown = null;
+  }
+}
+
+function updatePlayer(dt) {
+  if (game.activeTakedown) return;
+
+  if (game.grabbedEnemy) {
+    const en = game.grabbedEnemy;
+    const fx = Math.sin(player.facingAngle);
+    const fz = Math.cos(player.facingAngle);
+    en.position.set(player.position.x + fx * 0.72, 0, player.position.z + fz * 0.72);
+    en.facingAngle = player.facingAngle + Math.PI;
+
+    player.stateTimer -= dt;
+    if (player.stateTimer <= 0) {
+      throwGrabbedEnemy();
+    }
+  }
+
+  if (player.state === 'punch' || player.state === 'shove' || player.state === 'dodge' || player.state === 'hit' || player.state === 'knockdown') {
+    player.stateTimer -= dt;
+
+    if ((player.state === 'punch' || player.state === 'shove') && !player.attackHasHit && player.stateTimer < 0.2) {
+      const fx = Math.sin(player.facingAngle);
+      const fz = Math.cos(player.facingAngle);
+      const allTargets = [...enemies, ...getAllSeatedBystanders(), bartender];
+      const usingBat = player.state === 'punch' && player.hasBat;
+      const usingBottle = player.state === 'punch' && player.hasBottle;
+      let hitCountThisSwing = 0;
+
+      for (const en of allTargets) {
+        if (en.state === 'ko' || en.state === 'knockdown' || en.state === 'grabbed') continue;
+        const dx = en.position.x - player.position.x;
+        const dz = en.position.z - player.position.z;
+        const dist = Math.hypot(dx, dz);
+        const reach =
+          en === bartender
+            ? 2.55
+            : usingBat
+            ? 2.25
+            : usingBottle
+            ? 1.95
+            : player.state === 'shove'
+            ? 1.65
+            : 1.6;
+        if (dist <= reach) {
+          const dot = (dx * fx + dz * fz) / Math.max(0.001, dist);
+          if (dot > (usingBat ? 0.05 : 0.2) || dist < 1.0) {
+            player.attackHasHit = true;
+            hitCountThisSwing += 1;
+
+            if (en === bartender) {
+              en.state = 'hit';
+              en.stateTimer = 0.45;
+              en.triggerHitFlash();
+              sound.playGlassCrash();
+              sound.playBeerSpray();
+              triggerHaptic('heavy');
+              game.cameraShake = 0.2;
+              game.barTab = Math.max(0, game.barTab - 10);
+              vfx.spawnBeerSpray(new THREE.Vector3(player.position.x, 1.35, -1.7), 24);
+              bar.knockPropsNear(new THREE.Vector3(en.position.x, 1.15, -1.8), 1.8, 4.0);
+              hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'CUT OFF! -$10', camera, 'heavy');
+              const korieLines = [
+                "OH NO YOU DIDN'T! YOU'RE CUT OFF!",
+                "SWING AT THE BARTENDER?! DOUBLE TAB!",
+                "GET OUTTA MY BAR, SMARTASS!",
+              ];
+              hud.showDialogue(en.profile.name, pickRandomLine(korieLines, "YOU'RE CUT OFF!"), 2.6);
+              player.velocity.z += 5.5;
+              break;
+            }
+
+            if (game.phase === 'intro' && en !== bartender) {
+              beginBlackoutToFight();
+            }
+
+            if (!enemies.includes(en) && en !== bartender) {
+              const joined = tryProvokePatron(en, 'hit');
+              if (!joined && en.state === 'seated') {
+                en.heldPint.visible = false;
+                en.provoked = true;
+                sound.playGlassCrash();
+                bar.knockPropsNear(en.position, 1.6, 4.2);
+                const outDir = en.position.z < -2.5 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(fx, 0, Math.max(0.5, fz)).normalize();
+                en.position.addScaledVector(outDir, 0.55);
+              }
+            }
+
+            const knockDir = new THREE.Vector3(fx, 0.25, fz).normalize();
+
+            if (player.state === 'shove') {
+              const dmg = 10;
+              en.hp = Math.max(0, en.hp - dmg);
+              en.daze = Math.min(100, en.daze + 42);
+              en.state = !enemies.includes(en) ? 'knockdown' : 'hit';
+              en.stateTimer = !enemies.includes(en) ? 1.15 : 0.45;
+              en.velocity.set(fx * 8.2, 0, fz * 8.2);
+              en.triggerHitFlash();
+              sound.playPunch(2);
+              triggerHaptic('shove');
+              game.cameraShake = 0.14;
+              vfx.spawnHitBurst(en.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x7bd6f2, 12, 4.4);
+              vfx.spawnDustPuff(en.position.clone().add(new THREE.Vector3(0, 0.12, 0)), 7);
+              hud.spawnFloatingNumber(en.getHeadWorldPosition(), `SHOVE -${dmg}`, camera);
+              bar.knockPropsNear(en.position, 1.35, 3.8);
+            } else if (usingBottle) {
+              // EXPLOSIVE BEER BOTTLE SMASH OVER THEIR HEAD!
+              const dmg = 38;
+              en.hp = Math.max(0, en.hp - dmg);
+              en.daze = 100; // Instant DAZED!
+              en.state = 'hit';
+              en.stateTimer = 0.65;
+              en.velocity.set(fx * 6.8, 0, fz * 6.8);
+              en.triggerHitFlash();
+
+              player.hasBottle = false;
+              player.heldBottle.visible = false;
+
+              sound.playGlassCrash();
+              sound.playPunch(3);
+              sound.playCrowdOoh();
+              triggerHaptic('heavy');
+              game.hitstop = 0.085;
+              game.cameraShake = 0.28;
+              hud.flashHit(false);
+
+              registerComboHit(2);
+              game.barTab += 12;
+
+              const headPos = en.getHeadWorldPosition();
+              vfx.spawnGlassShards(headPos, player.bottleTint || 0xc97b28, 24);
+              vfx.spawnBeerSpray(headPos, 18);
+              vfx.spawnHitBurst(headPos, 0xffe484, 16, 5.2);
+              hud.spawnFloatingNumber(headPos, `BOTTLE SMASH! -${dmg}`, camera, 'heavy');
+              hud.showDialogue(en.profile.name, "WHOA!! YOU JUST SMASHED A BOTTLE ON MY HEAD!", 2.5);
+            } else if (usingBat) {
+              const heavy = player.comboStep === 3;
+              const dmg = heavy ? 44 : 28;
+              en.hp = Math.max(0, en.hp - dmg);
+              en.daze = Math.min(100, en.daze + (heavy ? 75 : 48));
+              en.state = heavy ? 'knockdown' : 'hit';
+              en.stateTimer = heavy ? 1.25 : 0.45;
+              en.velocity.set(fx * (heavy ? 10.5 : 6.4), 0, fz * (heavy ? 10.5 : 6.4));
+              en.triggerHitFlash();
+
+              sound.playBatCrack();
+              triggerHaptic('bat');
+              game.hitstop = heavy ? 0.085 : 0.045;
+              game.cameraShake = heavy ? 0.28 : 0.16;
+              hud.flashHit(false);
+
+              registerComboHit(1);
+              if (heavy) game.barTab += 10;
+
+              const hitPos = en.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+              vfx.spawnHitBurst(hitPos, 0xffd54f, heavy ? 22 : 14, 6.2);
+              vfx.spawnWoodSplinters(hitPos, heavy ? 16 : 9);
+              vfx.spawnSweatSplash(en.getHeadWorldPosition(), knockDir, 10);
+              bar.knockPropsNear(en.position, 1.8, 4.8);
+              hud.spawnFloatingNumber(
+                en.getHeadWorldPosition(),
+                heavy ? `HOME RUN! -${dmg}` : `CRACK! -${dmg}`,
+                camera,
+                'heavy'
+              );
+            } else {
+              const heavy = player.comboStep === 3;
+              const dmg = heavy ? 19 : 11;
+              en.hp = Math.max(0, en.hp - dmg);
+              en.daze = Math.min(100, en.daze + (heavy ? 38 : 22));
+              en.state = heavy && !enemies.includes(en) ? 'knockdown' : 'hit';
+              en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : 0.5) : 0.34;
+              en.velocity.set(fx * (heavy ? 6.5 : 3.2), 0, fz * (heavy ? 6.5 : 3.2));
+              en.triggerHitFlash();
+
+              sound.playPunch(player.comboStep);
+              triggerHaptic(heavy ? 'heavy' : 'light');
+              game.hitstop = heavy ? 0.06 : 0.025;
+              game.cameraShake = heavy ? 0.18 : 0.08;
+              hud.flashHit(false);
+
+              registerComboHit(1);
+              if (heavy && enemies.includes(en)) game.barTab += 5;
+
+              const hitPos = player.getRightHandWorldPosition();
+              vfx.spawnHitBurst(hitPos, heavy ? 0xffae33 : 0xffe484, heavy ? 16 : 9, heavy ? 5.2 : 3.6);
+              vfx.spawnSweatSplash(en.getHeadWorldPosition(), knockDir, heavy ? 12 : 6);
+              hud.spawnFloatingNumber(en.getHeadWorldPosition(), `-${dmg}`, camera, heavy ? 'heavy' : '');
+
+              if (Math.random() < 0.28 && en.profile.lines?.hurt) {
+                hud.showDialogue(en.profile.name, pickRandomLine(en.profile.lines.hurt, 'Ow!'), 1.8);
+              }
+            }
+
+            if (en.hp > 0 && en.daze >= 100 && !en.isDazed) {
+              en.isDazed = true;
+              en.dazeTimer = 5.5;
+              const dLines = en.profile.lines?.dazed || ["Whoa, easy...", "My head's spinnin'..."];
+              hud.showDialogue(en.profile.name, pickRandomLine(dLines, 'Dizzy...'), 2.2);
+            }
+
+            if (en.hp <= 0) handleEnemyKO(en);
+            if (!usingBat || hitCountThisSwing >= 3) break;
+          }
+        }
+      }
+
+      if (usingBat && hitCountThisSwing > 0) {
+        game.batSwingsLeft -= 1;
+        if (game.batSwingsLeft <= 0) {
+          player.hasBat = false;
+          player.heldBat.visible = false;
+          game.batRespawnTimer = 10.0;
+          sound.playWoodSlam();
+          vfx.spawnWoodSplinters(player.getRightHandWorldPosition(), 20);
+          hud.spawnFloatingNumber(player.getHeadWorldPosition(), 'BAT BROKE!', camera, 'heavy');
+          hud.showDialogue(player.profile.name, "Broke the Louisville Slugger! Back to fists!", 2.2);
+        }
+      }
+
+      const propReach = usingBat ? 2.15 : player.state === 'shove' ? 1.55 : 1.45;
+      const propImpulse = usingBat ? 8.2 : player.state === 'shove' ? 7.0 : 5.2;
+      const propHit = bar.hitPropsInArc(player.position, fx, fz, propReach, propImpulse, usingBat || player.comboStep === 3);
+      if (propHit.hitSomething && hitCountThisSwing === 0) {
+        player.attackHasHit = true;
+        if (propHit.hitGlass) sound.playGlassCrash();
+        else if (usingBat) {
+          sound.playBatCrack();
+          vfx.spawnWoodSplinters(player.position.clone().add(new THREE.Vector3(fx * 1.1, 0.9, fz * 1.1)), 10);
+        } else {
+          sound.playTableScrape();
+        }
+        triggerHaptic('light');
+        game.cameraShake = Math.max(game.cameraShake, usingBat ? 0.14 : 0.08);
+      }
+    }
+
+    if (player.stateTimer <= 0 && player.state !== 'ko') {
+      player.state = 'idle';
+    }
+  } else {
+    const move = getMoveInputVector();
+    const speed = game.grabbedEnemy ? 2.8 : 4.65;
+    if (move.lengthSq() > 0.005) {
+      player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, move.x * speed, dt * 12);
+      player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, move.z * speed, dt * 12);
+      player.targetFacing = Math.atan2(move.x, move.z);
+    } else {
+      player.velocity.x *= Math.pow(0.001, dt);
+      player.velocity.z *= Math.pow(0.001, dt);
+    }
+  }
+
+  if (player.state !== 'idle' && player.state !== 'grab') {
+    player.velocity.x *= Math.pow(0.015, dt);
+    player.velocity.z *= Math.pow(0.015, dt);
+  }
+
+  player.position.addScaledVector(player.velocity, dt);
+  bar.pushPropsWithMover(player.position, player.velocity, player.radius, player.state === 'dodge');
+  resolveEnvironmentCollisions(player);
+}
+
+function updateEnemies(dt) {
+  if (game.phase !== 'fighting' || game.activeTakedown) return;
+
+  let activeAttacker = null;
+  let closestD = 99;
+  for (const en of enemies) {
+    if (en.state !== 'ko' && en.state !== 'knockdown' && en.state !== 'grabbed' && !en.isDazed) {
+      const d = en.position.distanceTo(player.position);
+      if (d < closestD) {
+        closestD = d;
+        activeAttacker = en;
+      }
+    }
+  }
+
+  enemies.forEach((en, idx) => {
+    if (en.state === 'ko' || en.state === 'grabbed') return;
+
+    if (en.isDazed) {
+      en.dazeTimer -= dt;
+      if (en.dazeTimer <= 0) {
+        en.isDazed = false;
+        en.daze = 0;
+      }
+    } else {
+      en.daze = Math.max(0, en.daze - dt * 5);
+    }
+
+    if (en.aiCooldown > 0) en.aiCooldown -= dt;
+
+    if (en.state === 'hit' || en.state === 'knockdown' || en.state === 'punch') {
+      en.stateTimer -= dt;
+
+      if (en.state === 'punch' && !en.attackHasHit && en.stateTimer < 0.21) {
+        const d = en.position.distanceTo(player.position);
+        if (d < 1.42 && player.invulnTimer <= 0 && !game.activeTakedown) {
+          en.attackHasHit = true;
+          const dmg = 7;
+          player.hp = Math.max(0, player.hp - dmg);
+          player.state = 'hit';
+          player.stateTimer = 0.26;
+          player.triggerHitFlash();
+          game.combo = 0;
+          game.cameraShake = 0.16;
+          hud.flashHit(true);
+          sound.playPunch(1);
+          triggerHaptic('heavy');
+
+          const push = player.position.clone().sub(en.position).setY(0).normalize();
+          player.velocity.addScaledVector(push, 4.5);
+          vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xff5a42, 10, 4.0);
+          vfx.spawnSweatSplash(player.getHeadWorldPosition(), push, 8);
+          hud.spawnFloatingNumber(player.getHeadWorldPosition(), `-${dmg}`, camera, 'heavy');
+
+          if (game.grabbedEnemy) {
+            game.grabbedEnemy.state = 'idle';
+            game.grabbedEnemy = null;
+          }
+
+          if (player.hp <= 0) {
+            player.state = 'ko';
+            sound.playKO();
+            triggerHaptic('ko');
+            vfx.spawnKoBurst(player.position.clone().add(new THREE.Vector3(0, 1.0, 0)));
+            setTimeout(() => {
+              if (game.phase === 'fighting') finishMatch(false);
+            }, 1300);
+          }
+        }
+      }
+
+      if (en.stateTimer <= 0) {
+        en.state = 'idle';
+      }
+    } else if (!en.isDazed) {
+      const toP = player.position.clone().sub(en.position);
+      toP.y = 0;
+      const dist = toP.length();
+      en.targetFacing = Math.atan2(toP.x, toP.z);
+
+      const isPrimary = en === activeAttacker;
+      const desiredDist = isPrimary ? 1.15 : 2.6;
+      const speed = isPrimary ? 2.75 : 2.15;
+
+      if (dist > desiredDist + 0.15) {
+        toP.normalize();
+        en.velocity.x = THREE.MathUtils.lerp(en.velocity.x, toP.x * speed, dt * 6);
+        en.velocity.z = THREE.MathUtils.lerp(en.velocity.z, toP.z * speed, dt * 6);
+      } else if (!isPrimary) {
+        const perp = new THREE.Vector3(-toP.z, 0, toP.x).normalize().multiplyScalar(idx % 2 === 0 ? 1.5 : -1.5);
+        en.velocity.x = THREE.MathUtils.lerp(en.velocity.x, perp.x, dt * 5);
+        en.velocity.z = THREE.MathUtils.lerp(en.velocity.z, perp.z, dt * 5);
+      } else {
+        en.velocity.multiplyScalar(Math.pow(0.01, dt));
+        if (!en.aiCooldown || en.aiCooldown <= 0) {
+          en.state = 'punch';
+          en.comboStep = Math.random() < 0.5 ? 1 : 2;
+          en.stateTimer = 0.48; // Slight crisp windup telegraph so mobile & desktop players can dodge!
+          en.attackHasHit = false;
+          en.aiCooldown = 1.35 + Math.random() * 0.85;
+          sound.playWhoosh(false);
+
+          if (Math.random() < 0.25) {
+            const tLines = en.profile.lines?.taunt || en.profile.lines?.cheer || ["Let's go!"];
+            hud.showDialogue(en.profile.name, pickRandomLine(tLines, "Let's go!"), 2.2);
+          }
+        }
+      }
+    } else {
+      en.velocity.multiplyScalar(Math.pow(0.01, dt));
+    }
+
+    if (en.state === 'hit' || en.state === 'knockdown') {
+      en.velocity.x *= Math.pow(0.03, dt);
+      en.velocity.z *= Math.pow(0.03, dt);
+    }
+    en.position.addScaledVector(en.velocity, dt);
+    bar.pushPropsWithMover(en.position, en.velocity, en.radius, en.state === 'knockdown');
+    resolveEnvironmentCollisions(en);
+  });
+}
+
+function updateAmbientNpcs(dt) {
+  if (bartender.state === 'hit') {
+    bartender.stateTimer -= dt;
+    if (bartender.stateTimer <= 0) {
+      bartender.state = 'bartender';
+    }
+  }
+
+  const bystanders = getAllSeatedBystanders();
+  if (game.phase === 'fighting') {
+    const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
+    for (const reg of bystanders) {
+      if (reg.state === 'ko' || reg.state === 'grabbed') continue;
+
+      const dp = Math.hypot(player.position.x - reg.position.x, player.position.z - reg.position.z);
+      if (dp < 0.96 && playerSpeed > 0.65) {
+        tryProvokePatron(reg, 'bump');
+        continue;
+      }
+
+      for (const en of enemies) {
+        if (en.state === 'knockdown' && en.velocity.length() > 3.2) {
+          const de = Math.hypot(en.position.x - reg.position.x, en.position.z - reg.position.z);
+          if (de < 0.95) {
+            tryProvokePatron(reg, 'bump');
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  for (const reg of getAllSeatedBystanders()) {
+    if (reg.state === 'seated' || reg.state === 'ko' || reg.state === 'grabbed') continue;
+
+    if (reg.isDazed) {
+      reg.dazeTimer -= dt;
+      if (reg.dazeTimer <= 0) {
+        reg.isDazed = false;
+        reg.daze = 0;
+      }
+    }
+
+    if (reg.state === 'hit' || reg.state === 'knockdown') {
+      reg.stateTimer -= dt;
+      reg.velocity.x *= Math.pow(0.03, dt);
+      reg.velocity.z *= Math.pow(0.03, dt);
+      if (reg.stateTimer <= 0) {
+        reg.state = 'idle';
+      }
+    } else {
+      reg.velocity.multiplyScalar(Math.pow(0.01, dt));
+      const dx = player.position.x - reg.position.x;
+      const dz = player.position.z - reg.position.z;
+      reg.targetFacing = Math.atan2(dx, dz);
+    }
+
+    reg.position.addScaledVector(reg.velocity, dt);
+    bar.pushPropsWithMover(reg.position, reg.velocity, reg.radius, reg.state === 'knockdown');
+    resolveEnvironmentCollisions(reg);
+  }
+}
+
+function updateCamera(dt, elapsed) {
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const portraitPull = aspect < 0.85 ? 1.45 : 0;
+
+  if (game.phase === 'title') {
+    const tx = Math.sin(elapsed * 0.22) * 2.2;
+    camera.position.set(tx, 2.35, 4.9 + portraitPull);
+    camera.lookAt(tx * 0.35, 1.35, -1.8);
+    return;
+  }
+
+  if ((game.phase === 'celebration' || game.phase === 'victory' || game.phase === 'defeat') && game.winnerChar) {
+    const w = game.winnerChar;
+    const head = w.getHeadWorldPosition();
+    const orbit = Math.sin(game.celebrationTimer * 0.75) * 0.42;
+    const zoomDist = (game.phase === 'celebration' ? 1.75 : 2.15) + (aspect < 0.85 ? 0.45 : 0);
+    const targetCamPos = new THREE.Vector3(
+      w.position.x + Math.sin(orbit) * zoomDist,
+      head.y - 0.18,
+      w.position.z + Math.cos(orbit) * zoomDist
+    );
+    camera.position.lerp(targetCamPos, Math.min(1, dt * 4.2));
+    camera.lookAt(w.position.x, head.y - 0.22, w.position.z);
+    return;
+  }
+
+  if (keys.KeyQ) game.camYawOffset = THREE.MathUtils.clamp(game.camYawOffset + dt * 1.1, -0.55, 0.55);
+
+  let desiredPos = new THREE.Vector3();
+  let desiredLook = new THREE.Vector3();
+
+  if (game.activeTakedown) {
+    const hs = game.activeTakedown.hotspot.pos;
+    desiredPos.set(hs.x * 0.65, 2.05, Math.min(3.6, hs.z + 3.25 + portraitPull * 0.5));
+    desiredLook.set(hs.x, 1.25, hs.z);
+  } else {
+    const focus = player.position.clone();
+    const nearest = getNearestEnemy(5.5);
+    if (nearest && game.phase === 'fighting') {
+      focus.lerp(nearest.position, 0.26);
+    }
+
+    const offset = new THREE.Vector3(0, 2.55 + portraitPull * 0.25, 5.15 + portraitPull).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      game.camYawOffset
+    );
+    desiredPos.copy(focus).add(offset);
+    desiredPos.x = THREE.MathUtils.clamp(desiredPos.x, -5.8, 5.8);
+    desiredPos.z = THREE.MathUtils.clamp(desiredPos.z, 2.2, 6.6 + portraitPull);
+
+    desiredLook.set(focus.x, 1.22, focus.z - 0.65);
+  }
+
+  camera.position.lerp(desiredPos, Math.min(1, dt * 6.5));
+
+  if (game.cameraShake > 0) {
+    camera.position.x += (Math.random() - 0.5) * game.cameraShake;
+    camera.position.y += (Math.random() - 0.5) * game.cameraShake;
+    game.cameraShake = Math.max(0, game.cameraShake - dt * 1.4);
+  }
+
+  camera.lookAt(desiredLook);
+}
+
+function updatePromptsAndHints() {
+  let mobileContextAction = null;
+
+  if (game.phase === 'intro' && !game.pintConsumed) {
+    if (canPickupBat()) {
+      const batPos = bar.pickupBat.position.clone().add(new THREE.Vector3(0, 0.95, 0));
+      hud.updateWorldPrompt(batPos, 'F', 'PICK UP BAT', camera);
+      hud.setHint('F', 'Grab the wooden baseball bat leaning against the bar!');
+      touchControls.setContextAction('PICK UP BAT');
+      return;
+    }
+    const pintPos = bar.pickupPint.position.clone().add(new THREE.Vector3(0, 0.35, 0));
+    hud.updateWorldPrompt(pintPos, 'F', 'DRINK COLD ONE (+30 HP)', camera);
+    hud.setHint('F', 'Grab your cold pint or the baseball bat by the bar!');
+    const distToPint = Math.hypot(
+      player.position.x - bar.pickupPint.position.x,
+      player.position.z - (bar.pickupPint.position.z + 0.8)
+    );
+    touchControls.setContextAction(distToPint < 2.6 ? 'DRINK PINT' : null);
+    return;
+  }
+
+  if (game.phase !== 'fighting') {
+    hud.updateWorldPrompt(null);
+    hud.setHint(null, null);
+    touchControls.setContextAction(null);
+    return;
+  }
+
+  if (canPickupBat()) {
+    const batPos = bar.pickupBat.position.clone().add(new THREE.Vector3(0, 0.95, 0));
+    hud.updateWorldPrompt(batPos, 'F', 'PICK UP BAT', camera);
+    hud.setHint('Press F', 'Pick up the Louisville Slugger baseball bat!');
+    touchControls.setContextAction('PICK UP BAT');
+    return;
+  }
+
+  const hsMatch = findAvailableHotspot();
+  const nearBottle = !player.hasBat && !player.hasBottle ? bar.findNearestBottle(player.position, 2.0) : null;
+  if (hsMatch) {
+    hud.updateWorldPrompt(hsMatch.hotspot.pos.clone().add(new THREE.Vector3(0, 0.3, 0)), 'F', hsMatch.hotspot.label, camera);
+    mobileContextAction = hsMatch.hotspot.label;
+  } else if (nearBottle) {
+    hud.updateWorldPrompt(nearBottle.mesh.position.clone().add(new THREE.Vector3(0, 0.42, 0)), 'F', 'GRAB BOTTLE', camera);
+    mobileContextAction = 'GRAB BOTTLE';
+  } else if (bar.pickupBat.visible && !player.hasBat) {
+    const batPos = bar.pickupBat.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+    hud.updateWorldPrompt(batPos, 'F', 'BASEBALL BAT', camera);
+  } else {
+    hud.updateWorldPrompt(null);
+  }
+
+  touchControls.setContextAction(mobileContextAction);
+
+  const dazedEnemy = enemies.find((e) => e.isDazed && e.state !== 'ko');
+  touchControls.setHasBat(player.hasBat);
+  touchControls.setGrabbing(Boolean(game.grabbedEnemy));
+  touchControls.setDazedNearby(Boolean(dazedEnemy && player.position.distanceTo(dazedEnemy.position) < 2.4));
+
+  if (game.grabbedEnemy) {
+    hud.setHint('Right-click', `Throw ${game.grabbedEnemy.profile.name} across the bar!`);
+  } else if (hsMatch) {
+    hud.setHint('Press F', `Execute ${hsMatch.hotspot.label} takedown on ${hsMatch.target.profile.name}!`);
+  } else if (player.hasBottle) {
+    hud.setHint('Left-click', 'Longneck Bottle equipped — smash it over a buddy’s head for instant DAZE!');
+  } else if (nearBottle) {
+    hud.setHint('Press F', 'Grab a beer bottle off the bar/table to smash!');
+  } else if (player.hasBat) {
+    hud.setHint('Left-click', `Baseball Bat equipped (${game.batSwingsLeft} swings left) — cleave multiple buddies!`);
+  } else if (dazedEnemy) {
+    hud.setHint('Right-click', `${dazedEnemy.profile.name} is dazed. Grab and throw him`);
+  } else {
+    hud.setHint(null, null);
+  }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const rawDt = Math.min(0.05, clock.getDelta());
+  const elapsed = clock.elapsedTime;
+
+  let dt = rawDt;
+  if (game.hitstop > 0) {
+    game.hitstop -= rawDt;
+    dt = rawDt * 0.08;
+  }
+
+  if (game.comboDecay > 0) {
+    game.comboDecay -= rawDt;
+    if (game.comboDecay <= 0) game.combo = 0;
+  }
+
+  if (game.phase === 'intro') {
+    game.introTimer -= dt;
+    if (game.introTimer <= 0) {
+      beginBlackoutToFight();
+    }
+  } else if (game.phase === 'blackout') {
+    game.blackoutTimer -= rawDt;
+    if (game.blackoutTimer > 0.45) {
+      game.lightLevel = Math.random() < 0.35 ? 0.25 : 0.05;
+      hud.setBlackout(0.75);
+    } else if (game.blackoutTimer > 0) {
+      game.lightLevel = 1.15;
+      hud.setBlackout(0);
+    } else {
+      game.lightLevel = 1.0;
+      hud.setBlackout(0);
+      game.phase = 'fighting';
+      hud.showDialogue(enemies[0].profile.name, pickRandomLine(enemies[0].profile.lines?.taunt, "Let's go!"), 3.0);
+    }
+  } else if (game.phase === 'fighting') {
+    game.timer -= dt;
+    game.fightElapsed += dt;
+
+    // At ~15 seconds into the fight (and encores every 42s), Skylar the Starboi zooms through!
+    if (game.fightElapsed >= game.nextSkylarTime && !skylar.active) {
+      game.skylarPasses += 1;
+      game.nextSkylarTime = game.fightElapsed + 42.0;
+      skylar.launch(game.skylarPasses % 2 === 1);
+      sound.playFairyChime();
+      triggerHaptic('milestone');
+      hud.showDialogue(
+        'SKYLAR THE STARBOI',
+        'Peace, love, dollar bills & hot chicken wings, Kirkwood!! ✨💸🍗',
+        4.2
+      );
+    }
+
+    // At 30 seconds into the fight, CHUD the old bald man bursts in & hurls a Busch Light at the main fighter!
+    if (game.fightElapsed >= 30.0 && !game.chudEntered && chud && chud !== player) {
+      game.chudEntered = true;
+      chud.root.visible = true;
+      chud.maxHp = chud.profile.maxHp || 175;
+      chud.resetForMatch(-6.2, 2.35, 1.2);
+      const dx = player.position.x - chud.position.x;
+      const dz = player.position.z - chud.position.z;
+      chud.facingAngle = Math.atan2(dx, dz);
+      chud.targetFacing = chud.facingAngle;
+      chud.state = 'shove';
+      chud.stateTimer = 0.45;
+      chud.aiCooldown = 0.9;
+      chud.profile.role = 'enemy';
+      if (!enemies.includes(chud)) enemies.push(chud);
+
+      sound.playRecordScratch();
+      sound.playWhoosh(true);
+      sound.playCrowdOoh();
+      triggerHaptic('heavy');
+      hud.spawnFloatingNumber(chud.getHeadWorldPosition(), 'CHUD ENTERED!', camera, 'heavy');
+      hud.showDialogue('CHUD', 'KEEP IT DOWN IN HERE! CATCH THIS BUSCH LIGHT!', 3.8);
+      launchBuschLightAtPlayer(chud.position.clone().add(new THREE.Vector3(0, 1.4, 0)));
+    }
+
+    // Update CHUD's flying Busch Light can projectile!
+    if (thrownCan.active) {
+      thrownCan.life -= dt;
+      thrownCan.vel.y -= 9.8 * dt;
+      buschCanGroup.position.addScaledVector(thrownCan.vel, dt);
+      buschCanGroup.rotation.x += dt * 16;
+      buschCanGroup.rotation.z += dt * 11;
+
+      const distToPlayer = Math.hypot(
+        buschCanGroup.position.x - player.position.x,
+        buschCanGroup.position.z - player.position.z
+      );
+      if (distToPlayer < 0.72 && buschCanGroup.position.y > 0.3 && buschCanGroup.position.y < 1.95) {
+        thrownCan.active = false;
+        buschCanGroup.visible = false;
+        if (player.invulnTimer <= 0 && !game.activeTakedown) {
+          const dmg = 12;
+          player.hp = Math.max(0, player.hp - dmg);
+          player.state = 'hit';
+          player.stateTimer = 0.35;
+          player.triggerHitFlash();
+          game.combo = 0;
+          game.cameraShake = 0.24;
+          hud.flashHit(true);
+          sound.playBeerSpray();
+          sound.playPunch(2);
+          triggerHaptic('heavy');
+          vfx.spawnBeerSpray(player.getHeadWorldPosition(), 26);
+          hud.spawnFloatingNumber(player.getHeadWorldPosition(), `BUSCH LIGHT! -${dmg}`, camera, 'heavy');
+          if (player.hp <= 0) {
+            player.state = 'ko';
+            sound.playKO();
+            setTimeout(() => {
+              if (game.phase === 'fighting') finishMatch(false);
+            }, 1200);
+          }
+        } else {
+          sound.playBeerSpray();
+          vfx.spawnBeerSpray(buschCanGroup.position.clone(), 16);
+          hud.spawnFloatingNumber(player.getHeadWorldPosition(), 'DODGED BUSCH LIGHT!', camera, 'heal');
+        }
+      } else if (buschCanGroup.position.y <= 0.1 || thrownCan.life <= 0) {
+        thrownCan.active = false;
+        buschCanGroup.visible = false;
+        sound.playBeerSpray();
+        vfx.spawnBeerSpray(buschCanGroup.position.clone().setY(0.18), 18);
+      }
+    }
+
+    if (game.batRespawnTimer > 0) {
+      game.batRespawnTimer -= dt;
+      if (game.batRespawnTimer <= 0) {
+        bar.pickupBat.visible = true;
+      }
+    }
+    if (game.timer <= 0) {
+      finishMatch(false);
+    }
+  } else if (game.phase === 'celebration') {
+    game.celebrationTimer += rawDt;
+    if (game.celebrationTimer > 0.7 && game.celebrationTimer < 2.5 && Math.random() < rawDt * 8 && game.winnerChar) {
+      const mouthPos = game.winnerChar.getHeadWorldPosition().add(new THREE.Vector3(0, -0.25, 0.22));
+      vfx.spawnBeerSpray(mouthPos, 3);
+    }
+    if (game.celebrationTimer >= 3.4) {
+      game.phase = game.celebrationWon ? 'victory' : 'defeat';
+      endScreen.classList.remove('hidden');
+    }
+  } else if (game.phase === 'victory' || game.phase === 'defeat') {
+    game.celebrationTimer += rawDt;
+  }
+
+  if (!rosterModal.isOpen()) {
+    if (game.phase === 'intro' || game.phase === 'fighting') {
+      updateTakedown(dt);
+      updatePlayer(dt);
+      updateEnemies(dt);
+      updateAmbientNpcs(dt);
+      separateCharacters([player, ...enemies, ...getAllSeatedBystanders().filter((r) => r.state !== 'seated')]);
+    }
+  }
+
+  bar.update(dt, elapsed, game.lightLevel);
+  skylar.update(dt, elapsed, game.phase === 'fighting' ? player.position : null, (dropType, dropPos) => {
+    if (dropType === 'money') {
+      game.barTab += 15;
+      sound.playCashPickup();
+      triggerHaptic('tap');
+      vfx.spawnHitBurst(dropPos, 0x6ef79a, 8, 2.8);
+      hud.spawnFloatingNumber(dropPos, '+$15 STARBOI CASH!', camera, 'heal');
+    } else {
+      player.hp = Math.min(player.maxHp, player.hp + 15);
+      sound.playPintDrink();
+      triggerHaptic('tap');
+      vfx.spawnHitBurst(dropPos, 0xffa838, 8, 2.8);
+      hud.spawnFloatingNumber(dropPos, '+15 HOT WING!', camera, 'heal');
+    }
+  });
+  for (const ch of allCharactersList) {
+    ch.updateAnimation(dt, elapsed);
+  }
+  vfx.update(dt, camera);
+  updateCamera(rawDt, elapsed);
+  updatePromptsAndHints();
+
+  const showInGameHud = game.phase === 'intro' || game.phase === 'blackout' || game.phase === 'fighting';
+  touchControls.setVisible(showInGameHud && !rosterModal.isOpen());
+  hud.updateNameplates(allCharactersList, enemies, camera, showInGameHud);
+  hud.updateFairyNameplate(skylar, camera, showInGameHud);
+
+  if (showInGameHud) {
+    const hudEnemies = [...enemies].sort((a, b) => (a.state === 'ko' ? 1 : 0) - (b.state === 'ko' ? 1 : 0)).slice(0, 2);
+    hud.update(rawDt, {
+      player,
+      enemies: hudEnemies,
+      barTab: game.barTab,
+      tokens: game.tokens,
+      combo: game.combo,
+      comboRank: getComboRank(game.combo),
+      batSwingsLeft: player.hasBat ? game.batSwingsLeft : 0,
+      activeCount: getStandingActiveCount(),
+      timer: game.timer,
+    });
+  }
+
+  composer.render();
+}
+
+window.addEventListener('resize', () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.fov = getTargetFov();
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+});
+
+animate();
