@@ -1249,6 +1249,9 @@ function updatePlayer(dt) {
               vfx.spawnDustPuff(en.position.clone().add(new THREE.Vector3(0, 0.12, 0)), 7);
               hud.spawnFloatingNumber(en.getHeadWorldPosition(), `SHOVE -${dmg}`, camera);
               bar.knockPropsNear(en.position, 1.35, 3.8);
+              if (en.profile.id === 'buddy5') {
+                hud.showDialogue(en.profile.name, 'Ye', 1.8);
+              }
             } else if (usingBottle) {
               // EXPLOSIVE BEER BOTTLE SMASH OVER THEIR HEAD!
               const dmg = 46;
@@ -1309,6 +1312,9 @@ function updatePlayer(dt) {
                 camera,
                 'heavy'
               );
+              if (en.profile.id === 'buddy5') {
+                hud.showDialogue(en.profile.name, 'Ye', 1.8);
+              }
             } else {
               const heavy = player.comboStep === 3;
               const dmg = heavy ? 26 : 14;
@@ -1333,7 +1339,9 @@ function updatePlayer(dt) {
               vfx.spawnSweatSplash(en.getHeadWorldPosition(), knockDir, heavy ? 12 : 6);
               hud.spawnFloatingNumber(en.getHeadWorldPosition(), `-${dmg}`, camera, heavy ? 'heavy' : '');
 
-              if (Math.random() < 0.28 && en.profile.lines?.hurt) {
+              if (en.profile.id === 'buddy5') {
+                hud.showDialogue(en.profile.name, 'Ye', 1.8);
+              } else if (Math.random() < 0.28 && en.profile.lines?.hurt) {
                 hud.showDialogue(en.profile.name, pickRandomLine(en.profile.lines.hurt, 'Ow!'), 1.8);
               }
             }

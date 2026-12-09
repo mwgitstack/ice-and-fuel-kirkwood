@@ -203,12 +203,19 @@ export const DEFAULT_ROSTER = [
     photoUrl: null,
     lines: {
       taunt: [
-        "ON WISCONSIN! NOBODY CLEARS OUT ICE & FUEL!",
+        "I'll poop on your floor!",
+        "I'll poop on your floor!",
+        "ON WISCONSIN! I'LL POOP ON YOUR FLOOR!",
         "Shades stay ON during bar fights, baby!",
         "Frey stepping up — you knocked over my wings!",
       ],
-      hurt: ["Don't touch the sunglasses!", "Barely felt it!", "Okay, decent jab!"],
-      dazed: ["Whoa, who dimmed the lights...", "Need a cold one..."],
+      cheer: [
+        "I'll poop on your floor!",
+        "ON WISCONSIN! GET HIM!",
+        "I'LL POOP ON YOUR FLOOR!!",
+      ],
+      hurt: ["I'll poop on your floor!", "Don't touch the sunglasses!", "Okay, decent jab!"],
+      dazed: ["Whoa, who dimmed the lights...", "I'll still poop on your floor..."],
     },
   },
   {
@@ -337,8 +344,8 @@ export const DEFAULT_ROSTER = [
         "Spicy hands comin' right up!",
       ],
       cheer: ["YASSS!! BAR SLIDE HIM!", "DON'T DROP MY JALAPEÑOS!", "SWING THE BAT, WALLA!"],
-      hurt: ["Watch the Yasss shirt!", "Hey! Easy!", "Spicy shot!"],
-      dazed: ["Too much heat...", "Need a Busch Light..."],
+      hurt: ["Ye"],
+      dazed: ["Ye...", "Too much heat..."],
     },
   },
   {
@@ -683,7 +690,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v21';
+const STORAGE_KEY = 'ice_and_fuel_roster_v22';
 
 export function loadRoster() {
   try {
