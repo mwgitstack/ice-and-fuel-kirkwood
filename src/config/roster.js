@@ -429,9 +429,9 @@ export const DEFAULT_ROSTER = [
     hatColor: '#222',
     beard: true,
     glasses: false,
-    belly: 1.25,
-    build: 1.44, // Very big and very fat!
-    height: 1.08,
+    belly: false,
+    build: 1.28, // 1.2x overall size with a little extra weight, no huge gut!
+    height: 1.2,
     maxHp: 105,
     seatPos: [-5.8, 1.45, 0.95],
     seatMode: 'standing',
@@ -443,7 +443,7 @@ export const DEFAULT_ROSTER = [
         "I just put $5 in the jukebox — let's go!",
       ],
       cheer: ["MULESY SAYS SMASH HIM!", "DON'T TOUCH MY SONG!", "USE THE BAT, WALLA!"],
-      hurt: ["Barely felt it!", "Hey! Watch the gut!", "Whoa, easy!"],
+      hurt: ["Barely felt it!", "Hey! Watch it!", "Whoa, easy!"],
       dazed: ["Whoa... big man goin' down...", "Need a double burger..."],
     },
   },
@@ -732,7 +732,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v23';
+const STORAGE_KEY = 'ice_and_fuel_roster_v24';
 
 export function loadRoster() {
   try {
