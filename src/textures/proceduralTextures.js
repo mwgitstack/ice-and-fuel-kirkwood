@@ -1289,6 +1289,65 @@ export function createTourCrewneckTexture() {
   return finalizeTexture(c, 1, 1, true);
 }
 
+/** Brad's classic St. Louis Rams royal-blue & gold #28 football jersey! */
+export function createRamsJerseyTexture() {
+  const c = makeCanvas(512, 256);
+  const ctx = c.getContext('2d');
+
+  // Classic STL Rams Royal Blue mesh base
+  ctx.fillStyle = '#003594';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle football jersey mesh dots
+  ctx.fillStyle = 'rgba(0, 20, 65, 0.25)';
+  for (let y = 0; y < 256; y += 6) {
+    for (let x = (y % 12 === 0 ? 0 : 3); x < 512; x += 6) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  // Gold & white V-neck collar trim at top + gold Rams side horn stripes
+  ctx.fillStyle = '#ffd100';
+  ctx.fillRect(0, 0, 512, 16);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 16, 512, 5);
+
+  // Gold athletic shoulder/side panels
+  ctx.fillStyle = '#ffd100';
+  ctx.fillRect(114, 22, 26, 234);
+  ctx.fillRect(372, 22, 26, 234);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(110, 22, 4, 234);
+  ctx.fillRect(140, 22, 4, 234);
+  ctx.fillRect(368, 22, 4, 234);
+  ctx.fillRect(398, 22, 4, 234);
+
+  const drawJerseyFrontBack = (cx, showWordmark = true) => {
+    ctx.save();
+    ctx.textAlign = 'center';
+    if (showWordmark) {
+      ctx.fillStyle = '#ffd100';
+      ctx.font = '900 22px Impact, sans-serif';
+      ctx.fillText('RAMS', cx, 62);
+    }
+    // Bold Marshall Faulk #28 jersey numbers with crisp gold outline!
+    ctx.font = '900 94px Impact, "Arial Black", sans-serif';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#ffd100';
+    ctx.strokeText('28', cx, 168);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('28', cx, 168);
+    ctx.restore();
+  };
+
+  // Front sits on u=0 / u=1 seam (0 and 512); back sits at u=0.5 (256)!
+  drawJerseyFrontBack(0, true);
+  drawJerseyFrontBack(512, true);
+  drawJerseyFrontBack(256, false);
+
+  return finalizeTexture(c, 1, 1, true);
+}
+
 /** Crisp icy-blue & silver "BUSCH LIGHT" beer can label for Chud's thrown can! */
 export function createBuschLightCanTexture() {
   const c = makeCanvas(256, 256);
@@ -1459,7 +1518,7 @@ export function createFaceTexture(buddy, onReady) {
     ctx.lineTo(134, 148);
     ctx.stroke();
 
-    // Beard or light 5-o'clock stubble
+    // Beard, crisp chinstrap, or light 5-o'clock stubble
     if (buddy.beard && !isFemale) {
       ctx.fillStyle = buddy.beardColor || buddy.hairColor || '#2a1f1a';
       ctx.globalAlpha = 0.85;
@@ -1471,6 +1530,16 @@ export function createFaceTexture(buddy, onReady) {
       ctx.quadraticCurveTo(91, 168, 56, 154);
       ctx.fill();
       ctx.globalAlpha = 1;
+    } else if (buddy.chinstrap && !isFemale) {
+      // Crisp narrow jawline chinstrap beard (Lil Ro!)
+      ctx.strokeStyle = buddy.beardColor || buddy.hairColor || '#1e1916';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(58, 142);
+      ctx.quadraticCurveTo(68, 220, 128, 224);
+      ctx.quadraticCurveTo(188, 220, 198, 142);
+      ctx.stroke();
     } else if (buddy.stubble && !isFemale) {
       ctx.fillStyle = buddy.beardColor || buddy.hairColor || '#33251c';
       ctx.globalAlpha = 0.28;

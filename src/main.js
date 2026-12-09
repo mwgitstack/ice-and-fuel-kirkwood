@@ -12,6 +12,7 @@ import { createBuschLightCanTexture } from './textures/proceduralTextures.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { VfxSystem } from './game/vfx.js';
 import { triggerHaptic, getComboRank, isComboMilestone, pickRandomLine } from './game/combatJuice.js';
+import { LiveBoardClient, renderLeaderboardRows } from './game/leaderboard.js';
 import { HudController } from './ui/hud.js';
 import { RosterModal } from './ui/rosterModal.js';
 import { TouchControls, isTouchDevice } from './mobile/touchControls.js';
@@ -67,7 +68,35 @@ const skylar = new SkylarStarboi(scene);
 const sound = new SoundEngine();
 const vfx = new VfxSystem(scene);
 const hud = new HudController();
+const liveBoard = new LiveBoardClient();
 const roster = loadRoster();
+
+// Wire Live Player Count + High Scores Board UI
+const lbModal = document.getElementById('leaderboard-modal');
+const liveOnlineCountEl = document.getElementById('live-online-count');
+const lbModalOnlineEl = document.getElementById('lb-modal-online');
+const modalLbRowsEl = document.getElementById('modal-lb-rows');
+const endLbRowsEl = document.getElementById('end-lb-rows');
+
+liveBoard.subscribe(({ isGlobal, onlineCount, scores }) => {
+  if (liveOnlineCountEl) liveOnlineCountEl.textContent = String(onlineCount);
+  if (lbModalOnlineEl) lbModalOnlineEl.textContent = `🟢 ${onlineCount} PLAYING NOW`;
+  renderLeaderboardRows(modalLbRowsEl, scores, isGlobal);
+  renderLeaderboardRows(endLbRowsEl, scores, isGlobal);
+});
+liveBoard.startPresence('WALLA');
+
+document.getElementById('btn-open-leaderboard')?.addEventListener('click', () => {
+  sound.playButtonTap();
+  liveBoard.refreshScores();
+  lbModal?.classList.remove('hidden');
+});
+document.getElementById('btn-close-leaderboard')?.addEventListener('click', () => {
+  lbModal?.classList.add('hidden');
+});
+document.getElementById('btn-done-leaderboard')?.addEventListener('click', () => {
+  lbModal?.classList.add('hidden');
+});
 
 // Wire ambient glass shattering whenever beer bottles or pint glasses smash!
 bar.setOnGlassShatter((pos, tintHex) => {
@@ -255,6 +284,7 @@ document.querySelectorAll('#fighter-select-strip .fighter-chip').forEach((btn) =
     const id = btn.dataset.fighterId;
     assignRolesForPlayable(id);
     rosterModal.setSelectedPlayable(id);
+    liveBoard.setFighter(player.profile.name);
     positionAmbientBuddies();
     hud.showToast(`Selected ${player.profile.name}!`);
   });
@@ -566,6 +596,15 @@ function finishMatch(won) {
     <div class="stat-tile"><div class="val">${game.maxCombo}x</div><div class="lbl">Best Combo</div></div>
     <div class="stat-tile"><div class="val">${game.takedownCount}</div><div class="lbl">Bar Takedowns</div></div>
   `;
+
+  // Record this match on the Kirkwood High Score Board!
+  liveBoard.submitScore({
+    fighter: player.profile.name,
+    barTab: game.barTab,
+    maxCombo: game.maxCombo,
+    takedownCount: game.takedownCount,
+    won,
+  });
 }
 
 // ============================================================================

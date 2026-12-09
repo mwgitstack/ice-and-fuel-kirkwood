@@ -5,6 +5,7 @@ import {
   createGraphicShirtTexture,
   createYasssShirtTexture,
   createTourCrewneckTexture,
+  createRamsJerseyTexture,
   createSpeckleShirtTexture,
 } from '../textures/proceduralTextures.js';
 
@@ -402,6 +403,28 @@ export class BarCharacter {
     stache.rotation.z = Math.PI / 2;
     stache.position.set(0, -0.074, 0.155);
     this.beardGroup.add(stache);
+
+    // --- CRISP 3D CHINSTRAP BEARD (LIL RO!) ---
+    this.chinstrapGroup = new THREE.Group();
+    const strapPoints = [
+      [-0.128, -0.015, 0.045],
+      [-0.118, -0.068, 0.072],
+      [-0.088, -0.118, 0.102],
+      [-0.044, -0.148, 0.122],
+      [0.0, -0.158, 0.132],
+      [0.044, -0.148, 0.122],
+      [0.088, -0.118, 0.102],
+      [0.118, -0.068, 0.072],
+      [0.128, -0.015, 0.045],
+    ];
+    strapPoints.forEach(([sx, sy, sz]) => {
+      const seg = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), beardMat);
+      seg.position.set(sx, sy, sz);
+      seg.scale.set(0.9, 1.0, 0.9);
+      this.chinstrapGroup.add(seg);
+    });
+    this.chinstrapGroup.visible = false;
+    this.headGroup.add(this.chinstrapGroup);
 
     // --- VOLUMETRIC HAIRSTYLE 1: SHORT CLASSIC ---
     this.hairShortGroup = new THREE.Group();
@@ -949,6 +972,9 @@ export class BarCharacter {
     } else if (p.shirtPattern === 'tour') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createTourCrewneckTexture();
+    } else if (p.shirtPattern === 'rams') {
+      this.materials.shirtMat.color.set('#ffffff');
+      this.materials.shirtMat.map = createRamsJerseyTexture();
     } else if (p.shirtPattern === 'speckle') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createSpeckleShirtTexture(
@@ -994,8 +1020,9 @@ export class BarCharacter {
       this.bellyMesh.visible = false;
     }
 
-    // Volumetric 3D beard, sunglasses & clear glasses visibility
+    // Volumetric 3D beard, chinstrap, sunglasses & clear glasses visibility
     this.beardGroup.visible = Boolean(p.beard && p.gender !== 'female');
+    this.chinstrapGroup.visible = Boolean(p.chinstrap && !p.beard && p.gender !== 'female');
     this.sunglassesGroup.visible = Boolean(p.sunglasses);
     this.glassesGroup.visible = Boolean(p.glasses && !p.sunglasses);
 

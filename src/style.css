@@ -1469,3 +1469,150 @@ body,
     top: 66px;
   }
 }
+
+/* Live Online Counter & High Score Leaderboard */
+.live-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.live-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(20, 46, 30, 0.72);
+  border: 1px solid rgba(90, 240, 140, 0.45);
+  color: #9ff7be;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4cf082;
+  box-shadow: 0 0 8px #4cf082;
+  animation: livePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+.btn-lb-pill {
+  background: rgba(245, 185, 66, 0.14);
+  border: 1px solid rgba(245, 185, 66, 0.5);
+  color: #ffe08a;
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background 120ms ease, transform 100ms ease;
+}
+
+.btn-lb-pill:hover {
+  background: rgba(245, 185, 66, 0.25);
+  transform: translateY(-1px);
+}
+
+.end-leaderboard {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  text-align: left;
+  max-height: 145px;
+  overflow-y: auto;
+}
+
+.lb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+
+.lb-mode-badge {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-dim);
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+}
+
+.lb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lb-row {
+  display: grid;
+  grid-template-columns: 32px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+}
+
+.lb-row.top1 {
+  background: rgba(245, 185, 66, 0.14);
+  border: 1px solid rgba(245, 185, 66, 0.35);
+}
+
+.lb-rank {
+  font-weight: 900;
+  text-align: center;
+}
+
+.lb-fighter {
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.05em;
+}
+
+.lb-meta {
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.lb-tab {
+  font-weight: 900;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-empty {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-align: center;
+  padding: 10px 6px;
+}
+
+.lb-modal-panel {
+  max-width: 520px;
+}
+
+.lb-footnote {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+

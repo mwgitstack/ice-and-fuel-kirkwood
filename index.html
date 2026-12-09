@@ -192,7 +192,14 @@
               <button type="button" class="fighter-chip" data-fighter-id="buddy6" aria-pressed="false">JAY</button>
               <button type="button" class="fighter-chip" data-fighter-id="buddy9" aria-pressed="false">BRAD</button>
               <button type="button" class="fighter-chip" data-fighter-id="buddy8" aria-pressed="false">MULESY</button>
+              <button type="button" class="fighter-chip" data-fighter-id="buddy10" aria-pressed="false">LIL RO</button>
+              <button type="button" class="fighter-chip" data-fighter-id="buddy13" aria-pressed="false">CORY</button>
             </div>
+          </div>
+
+          <div class="live-status-strip">
+            <span id="live-online-pill" class="live-online-pill"><span class="live-dot"></span> <span id="live-online-count">1</span> PLAYING NOW</span>
+            <button type="button" id="btn-open-leaderboard" class="btn-lb-pill">🏆 High Scores</button>
           </div>
 
           <div class="controls-preview">
@@ -222,10 +229,41 @@
           <h2 id="end-title" class="end-title">LAST CALL CHAMPION</h2>
           <p id="end-subtitle" class="end-subtitle"></p>
           <div class="end-stats" id="end-stats"></div>
+          <div class="end-leaderboard">
+            <div class="lb-head">
+              <span>🏆 KIRKWOOD HIGH TABS</span>
+              <span class="lb-mode-badge">LOCAL BOARD</span>
+            </div>
+            <div id="end-lb-rows" class="lb-rows"></div>
+          </div>
           <div class="title-actions">
             <button id="btn-rematch" class="btn-primary">RUN IT BACK</button>
             <button id="btn-share-whatsapp" class="btn-whatsapp">📲 Share Score on WhatsApp</button>
             <button id="btn-end-roster" class="btn-secondary">👥 Edit Buddies</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- High Scores Leaderboard Modal -->
+      <div id="leaderboard-modal" class="modal-backdrop hidden">
+        <div class="modal-panel lb-modal-panel">
+          <div class="modal-header">
+            <div>
+              <h2>🏆 Kirkwood Ice &amp; Fuel High Scores</h2>
+              <p id="lb-modal-subtitle">Top bar tabs settled at 215 N Kirkwood Rd.</p>
+            </div>
+            <button id="btn-close-leaderboard" class="modal-close" aria-label="Close leaderboard">✕</button>
+          </div>
+          <div style="padding: 16px 22px; overflow-y: auto;">
+            <div class="lb-head" style="margin-bottom: 10px;">
+              <span id="lb-modal-online">🟢 1 PLAYING NOW</span>
+              <span class="lb-mode-badge">LOCAL BOARD</span>
+            </div>
+            <div id="modal-lb-rows" class="lb-rows"></div>
+          </div>
+          <div class="modal-footer">
+            <span class="lb-footnote">Connect a free Firebase RTDB URL in <code>src/config/liveConfig.js</code> for live global sync across all phones.</span>
+            <button id="btn-done-leaderboard" class="btn-primary small">Back</button>
           </div>
         </div>
       </div>
