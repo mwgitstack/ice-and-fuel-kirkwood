@@ -6,6 +6,7 @@ import {
   createYasssShirtTexture,
   createTourCrewneckTexture,
   createRamsJerseyTexture,
+  createRunningVestTexture,
   createSpeckleShirtTexture,
 } from '../textures/proceduralTextures.js';
 
@@ -707,6 +708,42 @@ export class BarCharacter {
     capBrim.position.set(0, 0.064, 0.165);
     capBrim.rotation.x = 0.08;
     this.capGroup.add(capBrim);
+
+    // Optional matte charcoal Wayfarer sunglasses perched on top of the cap brim (POSS!)
+    this.hatShadesGroup = new THREE.Group();
+    const hatShadesFrameMat = new THREE.MeshStandardMaterial({ color: 0x262a30, roughness: 0.42, metalness: 0.18 });
+    const hatShadesLensMat = new THREE.MeshStandardMaterial({ color: 0x161c22, roughness: 0.14, metalness: 0.45 });
+    const hsLeftFrame = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.056, 0.018), hatShadesFrameMat);
+    hsLeftFrame.position.set(-0.058, 0.118, 0.168);
+    hsLeftFrame.rotation.x = -0.34;
+    this.hatShadesGroup.add(hsLeftFrame);
+    const hsRightFrame = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.056, 0.018), hatShadesFrameMat);
+    hsRightFrame.position.set(0.058, 0.118, 0.168);
+    hsRightFrame.rotation.x = -0.34;
+    this.hatShadesGroup.add(hsRightFrame);
+    const hsLeftLens = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.042, 0.02), hatShadesLensMat);
+    hsLeftLens.position.set(-0.058, 0.118, 0.171);
+    hsLeftLens.rotation.x = -0.34;
+    this.hatShadesGroup.add(hsLeftLens);
+    const hsRightLens = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.042, 0.02), hatShadesLensMat);
+    hsRightLens.position.set(0.058, 0.118, 0.171);
+    hsRightLens.rotation.x = -0.34;
+    this.hatShadesGroup.add(hsRightLens);
+    const hsBridge = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.014, 0.018), hatShadesFrameMat);
+    hsBridge.position.set(0, 0.128, 0.172);
+    hsBridge.rotation.x = -0.34;
+    this.hatShadesGroup.add(hsBridge);
+    // Subtle wavy side hair tufts peeking out from under the cap
+    const sideTuftGeo = new THREE.DodecahedronGeometry(0.042, 1);
+    [[-0.155, 0.028, 0.01], [0.155, 0.028, 0.01], [-0.145, 0.018, -0.06], [0.145, 0.018, -0.06]].forEach(([tx, ty, tz]) => {
+      const tuft = new THREE.Mesh(sideTuftGeo, hairMat);
+      tuft.position.set(tx, ty, tz);
+      tuft.scale.set(0.75, 0.9, 1.0);
+      this.hatShadesGroup.add(tuft);
+    });
+    this.hatShadesGroup.visible = false;
+    this.capGroup.add(this.hatShadesGroup);
+
     this.headGroup.add(this.capGroup);
 
     // Dazed / KO orbiting twinkling stars ring
@@ -975,6 +1012,9 @@ export class BarCharacter {
     } else if (p.shirtPattern === 'rams') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createRamsJerseyTexture();
+    } else if (p.shirtPattern === 'salomon') {
+      this.materials.shirtMat.color.set('#ffffff');
+      this.materials.shirtMat.map = createRunningVestTexture();
     } else if (p.shirtPattern === 'speckle') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createSpeckleShirtTexture(
@@ -1030,6 +1070,9 @@ export class BarCharacter {
     const hasHat = p.hat === 'beanie' || p.hat === 'cap';
     this.beanieGroup.visible = p.hat === 'beanie';
     this.capGroup.visible = p.hat === 'cap';
+    if (this.hatShadesGroup) {
+      this.hatShadesGroup.visible = p.hat === 'cap' && Boolean(p.hatShades);
+    }
 
     const style = p.hairStyle || 'short';
     this.hairCurlyGroup.visible = !hasHat && style === 'curly';

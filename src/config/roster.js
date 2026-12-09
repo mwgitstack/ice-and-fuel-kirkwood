@@ -543,24 +543,38 @@ export const DEFAULT_ROSTER = [
   },
   {
     id: 'buddy12',
-    name: 'GUS',
-    tagline: 'Front Window Regular',
+    name: 'POSS',
+    tagline: 'Trail Ultra Legend · Salomon Vest & Cap Shades',
     role: 'regular',
-    shirtColor: '#6b5c3c',
-    pantsColor: '#2f343d',
-    shoeColor: '#382e24',
-    skinTone: '#d9a480',
-    hairColor: '#4a4542',
+    shirtColor: '#6c747c',
+    shirtPattern: 'salomon',
+    pantsColor: '#2a2e36',
+    shoeColor: '#3a424d',
+    skinTone: '#e8b99c',
+    eyeColor: '#6f6c42',
+    hairColor: '#635142',
+    beardColor: '#7a7268', // Full bushy salt-and-pepper beard!
     hat: 'cap',
-    hatColor: '#28362e',
+    hatColor: '#d4d6d9', // Light grey running cap
+    hatShades: true, // Sunglasses perched up on his cap!
     beard: true,
-    glasses: true,
-    build: 1.1,
-    height: 0.99,
+    glasses: false,
+    build: 1.08,
+    height: 1.0,
+    maxHp: 95,
     seatPos: [-5.6, 2.75, 1.85],
     seatMode: 'standing',
     photoUrl: null,
-    lines: { cheer: ["BEST NIGHT AT ICE & FUEL ALL YEAR!", "SWING FOR THE FENCES!", "HAHAHA!"] },
+    lines: {
+      taunt: [
+        "I JUST RAN A 50K FOR THIS BEER — LET'S GO!",
+        "Poss has infinite cardio, bro — you're gassed!",
+        "Watch the shades on the hat!",
+      ],
+      cheer: ["POSS SAYS PACE YOURSELF!", "HYDRATE WITH A COLD ONE!", "BEST NIGHT AT ICE & FUEL!"],
+      hurt: ["Hey! Watch the Salomon vest!", "Don't knock my sunglasses off my hat!", "Barely broke a sweat!"],
+      dazed: ["Whoa... hit the wall at mile 28...", "Need an electrolyte beer..."],
+    },
   },
   {
     id: 'buddy13',
@@ -669,7 +683,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v20';
+const STORAGE_KEY = 'ice_and_fuel_roster_v21';
 
 export function loadRoster() {
   try {

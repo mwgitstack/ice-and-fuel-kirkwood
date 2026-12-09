@@ -1348,6 +1348,76 @@ export function createRamsJerseyTexture() {
   return finalizeTexture(c, 1, 1, true);
 }
 
+/** Poss's grey athletic quarter-zip + black Salomon trail-running hydration vest! */
+export function createRunningVestTexture() {
+  const c = makeCanvas(512, 256);
+  const ctx = c.getContext('2d');
+
+  // Heather-grey athletic quarter-zip base
+  ctx.fillStyle = '#6c747c';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle athletic fabric heather texture
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  for (let y = 0; y < 256; y += 4) {
+    for (let x = (y % 8 === 0 ? 0 : 2); x < 512; x += 6) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  // Dark collar & center quarter-zip seam (front sits at x=0 / x=512)
+  ctx.fillStyle = '#484f57';
+  ctx.fillRect(0, 0, 512, 16);
+  ctx.fillStyle = '#25282c';
+  ctx.fillRect(0, 16, 4, 92);
+  ctx.fillRect(508, 16, 4, 92);
+
+  // Black Salomon hydration vest straps on front left/right (flanking u=0/1 seam)
+  const drawFrontStrap = (sx, isLeftSide) => {
+    ctx.fillStyle = '#1d2025';
+    ctx.fillRect(sx, 0, 54, 244);
+    // Mesh pocket shading
+    ctx.fillStyle = '#2b2f36';
+    ctx.fillRect(sx + 6, 86, 42, 92);
+    // Crisp white/silver bungee cord lacing & flask cap accent
+    ctx.strokeStyle = '#9aa4b0';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx + 8, 92, 38, 78);
+    // White Salomon chest emblem
+    if (isLeftSide) {
+      ctx.fillStyle = '#eef2f6';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SALOMON', sx + 27, 64);
+    }
+  };
+  drawFrontStrap(24, false);
+  drawFrontStrap(434, true);
+
+  // Horizontal elastic chest sternum bungee straps across the front center
+  ctx.fillStyle = '#252930';
+  ctx.fillRect(0, 96, 26, 6);
+  ctx.fillRect(486, 96, 26, 6);
+  ctx.fillRect(0, 146, 26, 6);
+  ctx.fillRect(486, 146, 26, 6);
+
+  // Back of hydration pack (centered at u=0.5 -> x=256)
+  ctx.fillStyle = '#1d2025';
+  ctx.fillRect(192, 16, 128, 220);
+  ctx.fillStyle = '#2d323a';
+  ctx.fillRect(204, 34, 104, 174);
+  ctx.strokeStyle = '#9aa4b0';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(212, 54);
+  ctx.lineTo(300, 104);
+  ctx.lineTo(212, 154);
+  ctx.lineTo(300, 194);
+  ctx.stroke();
+
+  return finalizeTexture(c, 1, 1, true);
+}
+
 /** Crisp icy-blue & silver "BUSCH LIGHT" beer can label for Chud's thrown can! */
 export function createBuschLightCanTexture() {
   const c = makeCanvas(256, 256);
