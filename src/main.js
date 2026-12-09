@@ -107,12 +107,13 @@ const liveOnlineCountEl = document.getElementById('live-online-count');
 const lbModalOnlineEl = document.getElementById('lb-modal-online');
 const modalLbRowsEl = document.getElementById('modal-lb-rows');
 const endLbRowsEl = document.getElementById('end-lb-rows');
+let lastSavedScoreTs = null;
 
 liveBoard.subscribe(({ isGlobal, onlineCount, scores }) => {
   if (liveOnlineCountEl) liveOnlineCountEl.textContent = String(onlineCount);
   if (lbModalOnlineEl) lbModalOnlineEl.textContent = `🟢 ${onlineCount} PLAYING NOW`;
-  renderLeaderboardRows(modalLbRowsEl, scores, isGlobal, game.lastSavedTs);
-  renderLeaderboardRows(endLbRowsEl, scores, isGlobal, game.lastSavedTs);
+  renderLeaderboardRows(modalLbRowsEl, scores, isGlobal, lastSavedScoreTs);
+  renderLeaderboardRows(endLbRowsEl, scores, isGlobal, lastSavedScoreTs);
 });
 liveBoard.startPresence('WALLA');
 
@@ -557,10 +558,11 @@ async function handleSaveArcadeScore() {
     level: game.level,
     won: game.celebrationWon,
   });
+  lastSavedScoreTs = entry.ts;
   game.lastSavedTs = entry.ts;
   const snap = liveBoard.getSnapshot();
-  renderLeaderboardRows(endLbRowsEl, snap.scores, snap.isGlobal, game.lastSavedTs);
-  renderLeaderboardRows(modalLbRowsEl, snap.scores, snap.isGlobal, game.lastSavedTs);
+  renderLeaderboardRows(endLbRowsEl, snap.scores, snap.isGlobal, lastSavedScoreTs);
+  renderLeaderboardRows(modalLbRowsEl, snap.scores, snap.isGlobal, lastSavedScoreTs);
 
   sound.playCashPickup();
   triggerHaptic('milestone');
@@ -637,6 +639,7 @@ function startMatch() {
   game.bonuses = [];
   game.scoreSaved = false;
   game.lastSavedTs = null;
+  lastSavedScoreTs = null;
   game.tokens = 3;
   game.combo = 0;
   game.maxCombo = 0;
