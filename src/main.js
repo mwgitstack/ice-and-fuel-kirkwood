@@ -514,7 +514,7 @@ function startMatch() {
 
   game.phase = 'intro';
   game.timer = 240;
-  game.introTimer = 7.0;
+  game.introTimer = 10.0;
   game.blackoutTimer = 0;
   game.celebrationTimer = 0;
   game.winnerChar = null;
@@ -859,7 +859,6 @@ function triggerInteractOrTakedown() {
       triggerHaptic('tap');
       hud.spawnFloatingNumber(player.getHeadWorldPosition(), '+30 COLD ONE!', camera, 'heal');
       hud.showDialogue(player.profile.name, "Ahhh, ice cold! Ready for last call.", 2.2);
-      setTimeout(() => beginBlackoutToFight(), 750);
       return;
     }
   }
