@@ -231,11 +231,16 @@ function positionAmbientBuddies() {
   bartender.resetForMatch(bx, bz, bFacing);
   bartender.state = 'bartender';
 
-  // Hide CHUD outside the bar entrance until 30 seconds into the fight!
+  // Hide CHUD & EMILY until their timed entrances (20s Emily on the bar, 30s Chud)!
   if (chud && chud !== player) {
     chud.maxHp = chud.profile.maxHp || 90;
     chud.resetForMatch(-6.6, 2.35, 1.3);
     chud.root.visible = false;
+  }
+  if (emily && emily !== player) {
+    emily.maxHp = emily.profile.maxHp || 85;
+    emily.resetForMatch(1.15, -1.75, -Math.PI * 0.5);
+    emily.root.visible = false;
   }
   if (player) player.root.visible = true;
   coreRivals.forEach((r) => {
@@ -1800,11 +1805,13 @@ function animate() {
       );
     }
 
-    // At 20 seconds into the fight, EMILY hops right onto the varnished oak bar counter & starts dancing!
-    if (game.fightElapsed >= 20.0 && !game.emilyOnBar && emily && emily !== player && emily.state !== 'ko') {
+    // At 20 seconds into the fight, EMILY spawns on the side of the bar, hops up onto the counter & starts dancing!
+    if (game.fightElapsed >= 20.0 && !game.emilyOnBar && emily && emily !== player) {
       game.emilyOnBar = true;
       game.emilyHopTimer = 0.001;
-      game.emilyHopStart.copy(emily.position);
+      emily.root.visible = true;
+      emily.resetForMatch(1.15, -1.75, -Math.PI * 0.5);
+      game.emilyHopStart.set(1.15, 0, -1.75);
       const eIdx = enemies.indexOf(emily);
       if (eIdx !== -1) enemies.splice(eIdx, 1);
       if (game.grabbedEnemy === emily) game.grabbedEnemy = null;
@@ -1818,16 +1825,16 @@ function animate() {
       sound.playCrowdOoh();
       sound.playFairyChime();
       triggerHaptic('milestone');
-      const barDanceSpot = new THREE.Vector3(-2.9, 1.45, -1.86);
+      const barDanceSpot = new THREE.Vector3(-0.35, 1.45, -1.86);
       vfx.spawnHitBurst(barDanceSpot, 0xffd54f, 18, 4.6);
       hud.spawnFloatingNumber(barDanceSpot, "EMILY'S ON THE BAR! 💃", camera, 'heal');
       hud.showDialogue('EMILY', "TURN UP THE JUKEBOX — EMILY'S ON THE BAR!! 💃🍻", 4.0);
     }
 
-    // Animate Emily's leap arc up onto the center of the Ice & Fuel bar counter & party sparkles!
+    // Animate Emily's leap arc from the side of the bar up onto the varnished oak bar counter & party sparkles!
     if (game.emilyOnBar && emily && emily.state === 'bar_dance') {
-      const targetBarX = -2.9;
-      const targetBarY = 1.145; // Exact top surface of the oak bar counter between the 2 beer tap towers!
+      const targetBarX = -0.35; // Open side of the oak bar counter, clear of beer taps & right in camera view!
+      const targetBarY = 1.145; // Exact top surface of the oak bar counter
       const targetBarZ = -1.86;
       if (game.emilyHopTimer > 0 && game.emilyHopTimer < 0.52) {
         game.emilyHopTimer += dt;

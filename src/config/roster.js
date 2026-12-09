@@ -433,10 +433,11 @@ export const DEFAULT_ROSTER = [
     hairStyle: 'short',
     hat: 'none',
     hatColor: '#222',
-    beard: true,
+    beard: false,
+    stubble: false,
     glasses: false,
-    belly: false,
-    build: 1.28, // 1.2x overall size with a little extra weight, no huge gut!
+    belly: 0.72, // Little belly, not a huge gut!
+    build: 1.25, // 1.2x overall size with a little extra weight
     height: 1.2,
     maxHp: 105,
     seatPos: [-5.8, 1.45, 0.95],
@@ -630,8 +631,9 @@ export const DEFAULT_ROSTER = [
   {
     id: 'emily',
     name: 'EMILY',
-    tagline: 'Bar-Top Dancer · Hops On The Bar at 20s!',
+    tagline: 'Bar-Top Dancer · Spawns & Hops On The Bar at 20s!',
     role: 'regular',
+    hiddenUntilTrigger: true,
     gender: 'female',
     shirtColor: '#9da0a4', // Heather-grey rolled-sleeve tee
     pantsColor: '#2d3b52', // Classic blue jeans
@@ -648,7 +650,7 @@ export const DEFAULT_ROSTER = [
     build: 0.88,
     height: 0.96,
     maxHp: 85,
-    seatPos: [-3.35, -1.03, 0.05],
+    seatPos: [1.15, -1.75, -Math.PI * 0.5],
     seatMode: 'standing',
     photoUrl: null,
     lines: {
@@ -738,7 +740,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v25';
+const STORAGE_KEY = 'ice_and_fuel_roster_v26';
 
 export function loadRoster() {
   try {
