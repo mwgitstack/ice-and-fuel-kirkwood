@@ -164,6 +164,7 @@ export class HudController {
       if (isCompactMobile) {
         const keep =
           ch === playerChar ||
+          ch.state === 'bar_dance' ||
           (isActiveEnemy && ch.state !== 'ko') ||
           (nearbyBystanderIds && nearbyBystanderIds.has(ch.profile.id));
         if (!keep) {
@@ -197,7 +198,12 @@ export class HudController {
           : 'role-regular';
 
       entry.el.className = `world-nameplate ${roleClass} ${ch.state === 'ko' ? 'ko' : ''}`;
-      entry.pill.textContent = ch.state === 'ko' ? `${ch.profile.name} · KO` : ch.profile.name;
+      entry.pill.textContent =
+        ch.state === 'ko'
+          ? `${ch.profile.name} · KO`
+          : ch.state === 'bar_dance'
+            ? `💃 ${ch.profile.name}`
+            : ch.profile.name;
 
       // Show compact mini HP bar above active fighters or any NPC that has taken damage
       const showHp =

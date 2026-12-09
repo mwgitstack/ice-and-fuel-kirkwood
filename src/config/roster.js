@@ -486,9 +486,9 @@ export const DEFAULT_ROSTER = [
   {
     id: 'buddy10',
     name: 'LIL RO',
-    tagline: 'Short King · Crisp Chinstrap · Big Energy',
+    tagline: 'Jacked Short King · Backwards Cap · Massive Biceps',
     role: 'regular',
-    shirtColor: '#243044',
+    shirtColor: '#1f2c42',
     pantsColor: '#292c34',
     shoeColor: '#ece7dc',
     skinTone: '#e2b594',
@@ -496,26 +496,29 @@ export const DEFAULT_ROSTER = [
     hairColor: '#1c1816',
     beardColor: '#1a1614',
     hairStyle: 'short',
-    hat: 'none',
-    hatColor: '#1d2638',
+    hat: 'cap',
+    hatBackwards: true,
+    hatColor: '#1b2230',
+    muscular: true,
     beard: false,
     chinstrap: true,
     glasses: false,
-    build: 0.94,
-    height: 0.84, // Short guy!
-    maxHp: 85,
+    build: 1.06,
+    height: 0.84, // Short & super jacked!
+    maxHp: 135,
+    damageMult: 1.65, // Hits like a Mack truck!
     seatPos: [4.7, -2.25, -0.35],
     seatMode: 'seated',
     photoUrl: null,
     lines: {
       taunt: [
-        "DON'T SLEEP ON LIL RO!",
-        "Size don't matter at Ice & Fuel — square up!",
-        "Watch the chinstrap, bro!",
+        "DON'T SLEEP ON THESE BICEPS!",
+        "LIL RO BENCHES 315 — SQUARE UP!",
+        "Backwards cap's on, guns are out — let's go!",
       ],
-      cheer: ["LIL RO IN THE HOUSE! GET 'EM!", "SOL SURFBOARD TIME!", "UNBELIEVABLE!"],
-      hurt: ["Hey! Watch the chinstrap!", "Low blow!", "Easy!"],
-      dazed: ["Whoa, spinning...", "Where's my barstool..."],
+      cheer: ["LIL RO IN THE HOUSE! FLEX ON 'EM!", "SOL SURFBOARD TIME!", "LIGHT WEIGHT BABY!!"],
+      hurt: ["Hey! Watch the chinstrap!", "Barely felt it — pure muscle!", "Don't mess with the backwards cap!"],
+      dazed: ["Whoa, spinning...", "Need a protein shake & a Busch Light..."],
     },
   },
   {
@@ -618,6 +621,45 @@ export const DEFAULT_ROSTER = [
       dazed: ["Seeing orange...", "Need a cold one..."],
     },
   },
+  {
+    id: 'emily',
+    name: 'EMILY',
+    tagline: 'Bar-Top Dancer · Hops On The Bar at 20s!',
+    role: 'regular',
+    gender: 'female',
+    shirtColor: '#9da0a4', // Heather-grey rolled-sleeve tee
+    pantsColor: '#2d3b52', // Classic blue jeans
+    shoeColor: '#e2dfd8',
+    skinTone: '#dfa985',
+    eyeColor: '#3d2a1c',
+    hairColor: '#7a5434', // Long wavy golden-brown brunette hair
+    hairStyle: 'curly',
+    smile: 'big',
+    hat: 'none',
+    hatColor: '#222',
+    beard: false,
+    glasses: false,
+    build: 0.88,
+    height: 0.96,
+    maxHp: 85,
+    seatPos: [-3.35, -1.03, 0.05],
+    seatMode: 'standing',
+    photoUrl: null,
+    lines: {
+      taunt: [
+        "HOLD MY DRINK — EMILY'S STEPPING IN!",
+        "Don't ruin the party at Ice & Fuel!",
+        "Turn the jukebox up, boys!",
+      ],
+      cheer: [
+        "WHOOOO!! ICE & FUEL BABY!! 💃",
+        "TURN UP THE JUKEBOX!!",
+        "PARTY ON THE BAR TOP!! 🍻",
+      ],
+      hurt: ["Hey! Watch the curls!", "Excuse me?!", "Rude!"],
+      dazed: ["Whoa, too many shots...", "Get me back on the bar..."],
+    },
+  },
   // --- 30-SECOND SURPRISE INTRUDER: CHUD! ---
   {
     id: 'chud',
@@ -690,7 +732,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v22';
+const STORAGE_KEY = 'ice_and_fuel_roster_v23';
 
 export function loadRoster() {
   try {

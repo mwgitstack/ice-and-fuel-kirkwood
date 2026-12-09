@@ -118,6 +118,7 @@ for (const profile of roster) {
 
 const bartender = characters.bartender;
 const chud = characters.chud;
+const emily = characters.emily;
 const allCharactersList = Object.values(characters);
 
 // Reusable 3D Busch Light Can projectile that CHUD chucks at the player at 30s!
@@ -319,6 +320,9 @@ const game = {
   fightElapsed: 0,
   nextSkylarTime: 15.0,
   skylarPasses: 0,
+  emilyOnBar: false,
+  emilyHopTimer: 0,
+  emilyHopStart: new THREE.Vector3(),
   chudEntered: false,
 };
 
@@ -526,6 +530,8 @@ function startMatch() {
   game.fightElapsed = 0;
   game.nextSkylarTime = 15.0;
   game.skylarPasses = 0;
+  game.emilyOnBar = false;
+  game.emilyHopTimer = 0;
   game.chudEntered = false;
 
   hud.setBlackout(0);
@@ -1174,7 +1180,7 @@ function updatePlayer(dt) {
       let hitCountThisSwing = 0;
 
       for (const en of allTargets) {
-        if (en.state === 'ko' || en.state === 'knockdown' || en.state === 'grabbed') continue;
+        if (en.state === 'ko' || en.state === 'knockdown' || en.state === 'grabbed' || en.state === 'bar_dance') continue;
         const dx = en.position.x - player.position.x;
         const dz = en.position.z - player.position.z;
         const dist = Math.hypot(dx, dz);
@@ -1235,7 +1241,7 @@ function updatePlayer(dt) {
             const knockDir = new THREE.Vector3(fx, 0.25, fz).normalize();
 
             if (player.state === 'shove') {
-              const dmg = 14;
+              const dmg = Math.round(14 * (player.profile.damageMult || 1));
               en.hp = Math.max(0, en.hp - dmg);
               en.daze = Math.min(100, en.daze + 55);
               en.state = !enemies.includes(en) ? 'knockdown' : 'hit';
@@ -1317,7 +1323,7 @@ function updatePlayer(dt) {
               }
             } else {
               const heavy = player.comboStep === 3;
-              const dmg = heavy ? 26 : 14;
+              const dmg = Math.round((heavy ? 26 : 14) * (player.profile.damageMult || 1));
               en.hp = Math.max(0, en.hp - dmg);
               en.daze = Math.min(100, en.daze + (heavy ? 48 : 30));
               en.state = heavy && !enemies.includes(en) ? 'knockdown' : 'hit';
@@ -1452,19 +1458,20 @@ function updateEnemies(dt) {
         const d = en.position.distanceTo(player.position);
         if (d < 1.42 && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.attackHasHit = true;
-          const dmg = 5;
+          const mult = en.profile.damageMult || 1;
+          const dmg = Math.round(5 * mult);
           player.hp = Math.max(0, player.hp - dmg);
           player.state = 'hit';
           player.stateTimer = 0.26;
           player.triggerHitFlash();
           game.combo = 0;
-          game.cameraShake = 0.16;
+          game.cameraShake = 0.16 * Math.min(1.5, mult);
           hud.flashHit(true);
-          sound.playPunch(1);
+          sound.playPunch(mult > 1.2 ? 3 : 1);
           triggerHaptic('heavy');
 
           const push = player.position.clone().sub(en.position).setY(0).normalize();
-          player.velocity.addScaledVector(push, 4.5);
+          player.velocity.addScaledVector(push, 4.5 * mult);
           vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xff5a42, 10, 4.0);
           vfx.spawnSweatSplash(player.getHeadWorldPosition(), push, 8);
           hud.spawnFloatingNumber(player.getHeadWorldPosition(), `-${dmg}`, camera, 'heavy');
@@ -1549,7 +1556,7 @@ function updateAmbientNpcs(dt) {
   if (game.phase === 'fighting') {
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
     for (const reg of bystanders) {
-      if (reg.state === 'ko' || reg.state === 'grabbed') continue;
+      if (reg.state === 'ko' || reg.state === 'grabbed' || reg.state === 'bar_dance') continue;
 
       const dp = Math.hypot(player.position.x - reg.position.x, player.position.z - reg.position.z);
       if (dp < 0.96 && playerSpeed > 0.65) {
@@ -1570,7 +1577,7 @@ function updateAmbientNpcs(dt) {
   }
 
   for (const reg of getAllSeatedBystanders()) {
-    if (reg.state === 'seated' || reg.state === 'ko' || reg.state === 'grabbed') continue;
+    if (reg.state === 'seated' || reg.state === 'ko' || reg.state === 'grabbed' || reg.state === 'bar_dance') continue;
 
     if (reg.isDazed) {
       reg.dazeTimer -= dt;
@@ -1793,6 +1800,55 @@ function animate() {
       );
     }
 
+    // At 20 seconds into the fight, EMILY hops right onto the varnished oak bar counter & starts dancing!
+    if (game.fightElapsed >= 20.0 && !game.emilyOnBar && emily && emily !== player && emily.state !== 'ko') {
+      game.emilyOnBar = true;
+      game.emilyHopTimer = 0.001;
+      game.emilyHopStart.copy(emily.position);
+      const eIdx = enemies.indexOf(emily);
+      if (eIdx !== -1) enemies.splice(eIdx, 1);
+      if (game.grabbedEnemy === emily) game.grabbedEnemy = null;
+      emily.provoked = false;
+      emily.isDazed = false;
+      emily.daze = 0;
+      emily.velocity.set(0, 0, 0);
+      emily.heldPint.visible = false;
+      emily.state = 'bar_dance';
+
+      sound.playCrowdOoh();
+      sound.playFairyChime();
+      triggerHaptic('milestone');
+      const barDanceSpot = new THREE.Vector3(-2.9, 1.45, -1.86);
+      vfx.spawnHitBurst(barDanceSpot, 0xffd54f, 18, 4.6);
+      hud.spawnFloatingNumber(barDanceSpot, "EMILY'S ON THE BAR! 💃", camera, 'heal');
+      hud.showDialogue('EMILY', "TURN UP THE JUKEBOX — EMILY'S ON THE BAR!! 💃🍻", 4.0);
+    }
+
+    // Animate Emily's leap arc up onto the center of the Ice & Fuel bar counter & party sparkles!
+    if (game.emilyOnBar && emily && emily.state === 'bar_dance') {
+      const targetBarX = -2.9;
+      const targetBarY = 1.145; // Exact top surface of the oak bar counter between the 2 beer tap towers!
+      const targetBarZ = -1.86;
+      if (game.emilyHopTimer > 0 && game.emilyHopTimer < 0.52) {
+        game.emilyHopTimer += dt;
+        const t = Math.min(1, game.emilyHopTimer / 0.52);
+        const smooth = t * t * (3 - 2 * t);
+        emily.position.x = THREE.MathUtils.lerp(game.emilyHopStart.x, targetBarX, smooth);
+        emily.position.z = THREE.MathUtils.lerp(game.emilyHopStart.z, targetBarZ, smooth);
+        emily.position.y = THREE.MathUtils.lerp(game.emilyHopStart.y, targetBarY, smooth) + Math.sin(t * Math.PI) * 0.72;
+      } else {
+        emily.position.set(targetBarX, targetBarY, targetBarZ);
+        if (Math.random() < dt * 2.4) {
+          vfx.spawnHitBurst(
+            new THREE.Vector3(targetBarX + (Math.random() - 0.5) * 0.6, targetBarY + 1.35, targetBarZ),
+            0xffe484,
+            2,
+            1.6
+          );
+        }
+      }
+    }
+
     // At 30 seconds into the fight, CHUD the old bald man bursts in & hurls a Busch Light at the main fighter!
     if (game.fightElapsed >= 30.0 && !game.chudEntered && chud && chud !== player) {
       game.chudEntered = true;
@@ -1896,7 +1952,11 @@ function animate() {
       updatePlayer(dt);
       updateEnemies(dt);
       updateAmbientNpcs(dt);
-      separateCharacters([player, ...enemies, ...getAllSeatedBystanders().filter((r) => r.state !== 'seated')]);
+      separateCharacters([
+        player,
+        ...enemies,
+        ...getAllSeatedBystanders().filter((r) => r.state !== 'seated' && r.state !== 'bar_dance'),
+      ]);
     }
   }
 

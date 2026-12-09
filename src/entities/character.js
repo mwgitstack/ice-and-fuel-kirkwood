@@ -794,6 +794,21 @@ export class BarCharacter {
       cuff.position.y = -0.22;
       shoulder.add(cuff);
 
+      // Sculpted muscular bicep peak & deltoid bulge (for jacked fighters like LIL RO!)
+      const bicep = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), skinMat);
+      bicep.scale.set(1.06, 1.32, 1.16);
+      bicep.position.set(side * 0.022, -0.155, 0.036);
+      bicep.castShadow = true;
+      bicep.visible = false;
+      shoulder.add(bicep);
+
+      const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.086, 12, 10), shirtMat);
+      deltoid.scale.set(1.12, 1.04, 1.08);
+      deltoid.position.set(side * 0.028, -0.02, 0);
+      deltoid.castShadow = true;
+      deltoid.visible = false;
+      shoulder.add(deltoid);
+
       const elbow = new THREE.Group();
       elbow.position.y = -0.275;
       shoulder.add(elbow);
@@ -824,7 +839,7 @@ export class BarCharacter {
       windupAura.visible = false;
       elbow.add(windupAura);
 
-      return { shoulder, elbow, fist, upper, cuff, windupAura };
+      return { shoulder, elbow, fist, upper, fore, cuff, bicep, deltoid, windupAura };
     };
 
     this.leftArm = makeArm(-1);
@@ -1027,24 +1042,43 @@ export class BarCharacter {
     }
     this.materials.shirtMat.needsUpdate = true;
 
-    // Sleeveless tank top option (bare arms & shoulders like Frey's Wisconsin tank!)
-    const armUpperMat = p.sleeveless ? this.materials.skinMat : this.materials.shirtMat;
+    // Sleeveless tank top OR jacked muscular arms (bare bulging biceps like LIL RO!)
+    const showBareUpper = Boolean(p.sleeveless || p.muscular);
+    const armUpperMat = showBareUpper ? this.materials.skinMat : this.materials.shirtMat;
     this.leftArm.upper.material = armUpperMat;
     this.rightArm.upper.material = armUpperMat;
     this.leftArm.cuff.visible = !p.sleeveless;
     this.rightArm.cuff.visible = !p.sleeveless;
     this.shoulderCaps.forEach((cap) => {
-      cap.material = armUpperMat;
+      cap.material = p.sleeveless ? this.materials.skinMat : this.materials.shirtMat;
+    });
+
+    // Sculpted big biceps, pumped forearms, & broad muscular chest (LIL RO!)
+    const isMuscular = Boolean(p.muscular);
+    [this.leftArm, this.rightArm].forEach((arm, idx) => {
+      const side = idx === 0 ? -1 : 1;
+      arm.bicep.visible = isMuscular;
+      arm.deltoid.visible = isMuscular;
+      arm.deltoid.material = p.sleeveless ? this.materials.skinMat : this.materials.shirtMat;
+      arm.shoulder.position.x = side * (isMuscular ? 0.285 : 0.245);
+      arm.upper.scale.set(isMuscular ? 1.48 : 1.0, 1.0, isMuscular ? 1.48 : 1.0);
+      arm.fore.scale.set(isMuscular ? 1.32 : 1.0, 1.0, isMuscular ? 1.32 : 1.0);
+      arm.fist.scale.set(isMuscular ? 1.24 : 1.04, isMuscular ? 1.15 : 0.96, isMuscular ? 1.3 : 1.12);
+      arm.cuff.position.y = isMuscular ? -0.075 : -0.22;
+      arm.cuff.scale.set(isMuscular ? 1.42 : 1.0, 1.0, isMuscular ? 1.42 : 1.0);
     });
 
     // Show tailored collar lapels, quarter-zip placket & pocket on non-graphic, non-sleeveless male shirts
     const showShirtDetails = !p.sleeveless && p.shirtPattern !== 'graphic' && p.gender !== 'female';
     this.shirtDetailsGroup.visible = showShirtDetails;
 
-    // Feminine slightly slimmer shoulder/waist proportions when gender === 'female'
+    // Feminine slightly slimmer proportions OR muscular broad chest!
     if (p.gender === 'female') {
       this.chestMesh.scale.set(0.86, 1.0, 0.94);
       this.shirtHem.scale.set(0.86, 1.0, 0.94);
+    } else if (isMuscular) {
+      this.chestMesh.scale.set(1.16, 1.05, 1.16);
+      this.shirtHem.scale.set(0.98, 1.0, 1.02);
     } else {
       this.chestMesh.scale.set(1.0, 1.0, 1.0);
       this.shirtHem.scale.set(1.0, 1.0, 1.0);
@@ -1070,6 +1104,7 @@ export class BarCharacter {
     const hasHat = p.hat === 'beanie' || p.hat === 'cap';
     this.beanieGroup.visible = p.hat === 'beanie';
     this.capGroup.visible = p.hat === 'cap';
+    this.capGroup.rotation.y = p.hatBackwards ? Math.PI : 0;
     if (this.hatShadesGroup) {
       this.hatShadesGroup.visible = p.hat === 'cap' && Boolean(p.hatShades);
     }
@@ -1212,7 +1247,7 @@ export class BarCharacter {
       if (this.comboResetTimer <= 0) this.comboStep = 0;
     }
 
-    if (this.state !== 'knockdown' && this.state !== 'ko' && this.state !== 'seated') {
+    if (this.state !== 'knockdown' && this.state !== 'ko' && this.state !== 'seated' && this.state !== 'bar_dance') {
       let diff = this.targetFacing - this.facingAngle;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
@@ -1296,7 +1331,39 @@ export class BarCharacter {
     let rLegX = 0;
     let rKneeX = 0.08;
 
-    if (this.state === 'chug') {
+    if (this.state === 'bar_dance') {
+      // Energetic bar-top party dancing (EMILY!) with rhythmic bounce, waving arms & joyful twirls!
+      const beat = elapsed * 8.4;
+      const bounce = Math.abs(Math.sin(beat));
+      const sway = Math.sin(beat * 0.5);
+      const twirlCycle = elapsed % 5.5;
+      const twirlAngle = twirlCycle > 4.4 ? ((twirlCycle - 4.4) / 1.1) * Math.PI * 2 : 0;
+      this.facingAngle = sway * 0.35 + twirlAngle;
+      this.root.rotation.y = this.facingAngle;
+
+      hipsY = 0.89 + bounce * 0.085;
+      hipsRotZ = sway * 0.14;
+      torsoRotX = -0.05 + Math.sin(beat) * 0.08;
+      torsoRotY = sway * 0.32;
+      headRotX = -0.06 + Math.sin(beat) * 0.12;
+      headRotY = -sway * 0.24;
+      headRotZ = sway * 0.16;
+
+      // Both hands up in the air pumping & waving to the jukebox!
+      lArmX = -2.45 + Math.sin(beat) * 0.35;
+      lArmZ = 0.42 + sway * 0.28;
+      lElbowX = -0.45 - Math.cos(beat) * 0.35;
+
+      rArmX = -2.45 - Math.sin(beat) * 0.35;
+      rArmZ = -0.42 + sway * 0.28;
+      rElbowX = -0.45 + Math.cos(beat) * 0.35;
+
+      // Rhythmic knee bounce & step-tap on the varnished oak bar!
+      lLegX = -0.18 + Math.max(0, Math.sin(beat)) * 0.36;
+      lKneeX = 0.26 + Math.max(0, -Math.sin(beat)) * 0.32;
+      rLegX = -0.18 + Math.max(0, -Math.sin(beat)) * 0.36;
+      rKneeX = 0.26 + Math.max(0, Math.sin(beat)) * 0.32;
+    } else if (this.state === 'chug') {
       // Triumphant close-up beer chug celebration!
       this.chugTimer += dt;
       const t = this.chugTimer;
