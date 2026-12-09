@@ -123,12 +123,13 @@ export class HudController {
     }, duration);
   }
 
-  showLevelBanner(eyebrow, title, subtitle, duration = 2800) {
+  showLevelBanner(eyebrow, title, subtitle, duration = 2800, theme = 'boss') {
     if (!this.levelBannerEl) return;
     if (this._levelBannerTimer) clearTimeout(this._levelBannerTimer);
     if (this.levelBannerEyebrow) this.levelBannerEyebrow.textContent = eyebrow;
     if (this.levelBannerTitle) this.levelBannerTitle.textContent = title;
     if (this.levelBannerSub) this.levelBannerSub.textContent = subtitle;
+    this.levelBannerEl.classList.toggle('level-1', theme === 'level1');
     this.levelBannerEl.classList.add('hidden');
     void this.levelBannerEl.offsetWidth;
     this.levelBannerEl.classList.remove('hidden');

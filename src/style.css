@@ -1741,7 +1741,7 @@ body,
   letter-spacing: 0.03em;
 }
 
-/* Level 2 Boss Splash Banner */
+/* Level 1 & Level 2 Boss Splash Banners */
 .level-banner {
   position: fixed;
   inset: 0;
@@ -1752,6 +1752,23 @@ body,
   pointer-events: none;
   background: radial-gradient(circle, rgba(165, 24, 34, 0.38) 0%, rgba(8, 6, 12, 0.72) 72%);
   animation: bossSplashFade 2.8s ease forwards;
+}
+
+.level-banner.level-1 {
+  background: radial-gradient(circle, rgba(40, 200, 255, 0.24) 0%, rgba(8, 10, 18, 0.56) 72%);
+}
+
+.level-banner.level-1 .level-banner-card {
+  border-color: #52e0ff;
+  box-shadow: 0 0 38px rgba(82, 224, 255, 0.45), inset 0 0 22px rgba(245, 185, 66, 0.22);
+}
+
+.level-banner.level-1 .level-banner-title {
+  text-shadow: 0 0 22px rgba(82, 224, 255, 0.9), 0 4px 0 #10425c;
+}
+
+.level-banner.level-1 .level-banner-sub {
+  color: #d8f6ff;
 }
 
 .level-banner-card {

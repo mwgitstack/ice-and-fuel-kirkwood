@@ -671,6 +671,13 @@ function startMatch() {
   bar.setBossAura(null);
 
   hud.setBlackout(0);
+  hud.showLevelBanner(
+    'KIRKWOOD ICE & FUEL CO.',
+    'LEVEL 1',
+    'CLEAR THE BAR · GRAB A COLD ONE & THE BAT!',
+    2800,
+    'level1'
+  );
   hud.showDialogue(bartender.profile.name, "Cold one's on the bar if you need a boost before last call!", 4.2);
 }
 
@@ -733,9 +740,10 @@ function startLevel2Boss() {
 
   hud.showLevelBanner(
     'LEVEL 2 · FINAL BOSS',
-    boss.profile.name,
+    `LEVEL 2: ${boss.profile.name}`,
     'KING OF THE JUKEBOX · +60 HP SECOND WIND!',
-    2800
+    2800,
+    'boss'
   );
   hud.showDialogue(
     boss.profile.name,
