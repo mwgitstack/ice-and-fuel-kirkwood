@@ -1824,24 +1824,35 @@ function animate() {
       sound.playCrowdOoh();
       sound.playFairyChime();
       triggerHaptic('milestone');
-      const barDanceSpot = new THREE.Vector3(-0.35, 1.45, -1.86);
+      const barDanceSpot = new THREE.Vector3(-3.0, 1.45, -1.72);
       vfx.spawnHitBurst(barDanceSpot, 0xffd54f, 18, 4.6);
       hud.spawnFloatingNumber(barDanceSpot, "EMILY'S ON THE BAR! 💃", camera, 'heal');
       hud.showDialogue('EMILY', "TURN UP THE JUKEBOX — EMILY'S ON THE BAR!! 💃🍻", 4.0);
     }
 
-    // Animate Emily's leap arc from the side of the bar up onto the varnished oak bar counter & party sparkles!
+    // Animate Emily's leap from the side of the bar up onto the counter, then dancing center-stage between the lights!
     if (game.emilyOnBar && emily && emily.state === 'bar_dance') {
-      const targetBarX = -0.35; // Open side of the oak bar counter, clear of beer taps & right in camera view!
+      const edgeBarX = 0.45;
+      const targetBarX = -3.0; // Smack in between the -3.9 and -2.1 pendant lamps & both beer tap towers!
       const targetBarY = 1.145; // Exact top surface of the oak bar counter
-      const targetBarZ = -1.86;
-      if (game.emilyHopTimer > 0 && game.emilyHopTimer < 0.52) {
+      const targetBarZ = -1.72;
+      if (game.emilyHopTimer > 0 && game.emilyHopTimer < 1.25) {
         game.emilyHopTimer += dt;
-        const t = Math.min(1, game.emilyHopTimer / 0.52);
-        const smooth = t * t * (3 - 2 * t);
-        emily.position.x = THREE.MathUtils.lerp(game.emilyHopStart.x, targetBarX, smooth);
-        emily.position.z = THREE.MathUtils.lerp(game.emilyHopStart.z, targetBarZ, smooth);
-        emily.position.y = THREE.MathUtils.lerp(game.emilyHopStart.y, targetBarY, smooth) + Math.sin(t * Math.PI) * 0.72;
+        if (game.emilyHopTimer < 0.42) {
+          // Phase 1: Hop cleanly from the open side of the bar onto the right edge of the oak counter
+          const t = Math.min(1, game.emilyHopTimer / 0.42);
+          const smooth = t * t * (3 - 2 * t);
+          emily.position.x = THREE.MathUtils.lerp(game.emilyHopStart.x, edgeBarX, smooth);
+          emily.position.z = THREE.MathUtils.lerp(game.emilyHopStart.z, targetBarZ, smooth);
+          emily.position.y = THREE.MathUtils.lerp(game.emilyHopStart.y, targetBarY, smooth) + Math.sin(t * Math.PI) * 0.65;
+        } else {
+          // Phase 2: Dance-strut along the bar top right into the wide-open spotlight between the two pendant lights!
+          const t = Math.min(1, (game.emilyHopTimer - 0.42) / 0.83);
+          const smooth = t * t * (3 - 2 * t);
+          emily.position.x = THREE.MathUtils.lerp(edgeBarX, targetBarX, smooth);
+          emily.position.y = targetBarY;
+          emily.position.z = targetBarZ;
+        }
       } else {
         emily.position.set(targetBarX, targetBarY, targetBarZ);
         if (Math.random() < dt * 2.4) {
