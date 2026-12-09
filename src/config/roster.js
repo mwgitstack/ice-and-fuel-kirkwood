@@ -378,15 +378,16 @@ export const DEFAULT_ROSTER = [
   },
   {
     id: 'buddy7',
-    name: 'JENNA',
-    tagline: 'Dining Table Crowd',
+    name: 'JILL',
+    tagline: 'Dining Table Crew · Dark Hair',
     role: 'regular',
     gender: 'female',
     shirtColor: '#9c3648',
     pantsColor: '#252b38',
     shoeColor: '#1f1d20',
     skinTone: '#ebc2a4',
-    hairColor: '#4a2e1e',
+    eyeColor: '#3b281e',
+    hairColor: '#1d1614', // Dark hair!
     hairStyle: 'curly',
     hat: 'none',
     hatColor: '#222',
@@ -394,10 +395,16 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 0.9,
     height: 0.95,
+    maxHp: 80,
     seatPos: [5.85, 1.2, -Math.PI / 2],
     seatMode: 'seated',
     photoUrl: null,
-    lines: { cheer: ["OH MY GOD, WATCH THE TABLE!", "GET HIM!!", "CLASSIC ICE & FUEL NIGHT!"] },
+    lines: {
+      taunt: ["OH NO YOU DIDN'T! JILL DOESN'T PLAY!", "Watch the table, boys!", "You spilled my drink!"],
+      cheer: ["OH MY GOD, WATCH THE TABLE!", "GET HIM!!", "CLASSIC ICE & FUEL NIGHT!"],
+      hurt: ["Hey! Watch the hair!", "Rude!", "Excuse me?!"],
+      dazed: ["Whoa...", "Need another glass of wine..."],
+    },
   },
   {
     id: 'buddy8',
@@ -506,15 +513,16 @@ export const DEFAULT_ROSTER = [
   },
   {
     id: 'buddy11',
-    name: 'LAUREN',
-    tagline: 'Front Table Crowd',
+    name: 'ANDREA',
+    tagline: 'Front Table Crew · Blonde Hair',
     role: 'regular',
     gender: 'female',
     shirtColor: '#2e6b5e',
     pantsColor: '#232834',
     shoeColor: '#242022',
-    skinTone: '#f0c9ad',
-    hairColor: '#7a5230',
+    skinTone: '#f2ccb0',
+    eyeColor: '#4b7fa8',
+    hairColor: '#e6c26e', // Golden blonde hair!
     hairStyle: 'curly',
     hat: 'none',
     hatColor: '#222',
@@ -522,10 +530,16 @@ export const DEFAULT_ROSTER = [
     glasses: false,
     build: 0.88,
     height: 0.94,
+    maxHp: 80,
     seatPos: [4.7, 2.05, Math.PI],
     seatMode: 'seated',
     photoUrl: null,
-    lines: { cheer: ["WHOA!!", "WATCH MY DRINK!", "GO WALLA!!"] },
+    lines: {
+      taunt: ["ANDREA'S STEPPING IN — WATCH OUT!", "You bumped my table, now you're paying!", "Let's go, Kirkwood!"],
+      cheer: ["WHOA!!", "WATCH MY DRINK!", "GO WALLA!!"],
+      hurt: ["Hey! Watch the blonde!", "Seriously?!", "Easy!"],
+      dazed: ["Whoa, spinning...", "Get Korie over here..."],
+    },
   },
   {
     id: 'buddy12',
@@ -655,7 +669,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v19';
+const STORAGE_KEY = 'ice_and_fuel_roster_v20';
 
 export function loadRoster() {
   try {
