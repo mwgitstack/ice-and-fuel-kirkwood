@@ -15,7 +15,13 @@ export class HudController {
     this.comboRankEl = document.getElementById('combo-rank');
     this.timerEl = document.getElementById('match-timer');
     this.brawlCountEl = document.getElementById('brawl-count');
+    this.topCenterEl = document.querySelector('.hud-top-center');
     this.toastEl = document.getElementById('toast-banner');
+    this.levelBannerEl = document.getElementById('level-banner');
+    this.levelBannerEyebrow = document.getElementById('level-banner-eyebrow');
+    this.levelBannerTitle = document.getElementById('level-banner-title');
+    this.levelBannerSub = document.getElementById('level-banner-sub');
+    this._levelBannerTimer = null;
 
     this.enemyBars = [
       {
@@ -114,6 +120,20 @@ export class HudController {
       this._toastRemoveTimer = setTimeout(() => {
         this.toastEl.classList.add('hidden');
       }, 220);
+    }, duration);
+  }
+
+  showLevelBanner(eyebrow, title, subtitle, duration = 2800) {
+    if (!this.levelBannerEl) return;
+    if (this._levelBannerTimer) clearTimeout(this._levelBannerTimer);
+    if (this.levelBannerEyebrow) this.levelBannerEyebrow.textContent = eyebrow;
+    if (this.levelBannerTitle) this.levelBannerTitle.textContent = title;
+    if (this.levelBannerSub) this.levelBannerSub.textContent = subtitle;
+    this.levelBannerEl.classList.add('hidden');
+    void this.levelBannerEl.offsetWidth;
+    this.levelBannerEl.classList.remove('hidden');
+    this._levelBannerTimer = setTimeout(() => {
+      this.levelBannerEl.classList.add('hidden');
     }, duration);
   }
 
@@ -337,7 +357,7 @@ export class HudController {
 
     // Player HUD
     this.playerNameEl.textContent = state.player.profile.name;
-    this.playerTabEl.textContent = `$${state.barTab}`;
+    this.playerTabEl.textContent = `${state.score ?? state.barTab ?? 0} PTS`;
 
     const hpFrac = Math.max(0, state.player.hp / state.player.maxHp);
     const filledSegs = Math.ceil(hpFrac * 10);
@@ -404,7 +424,12 @@ export class HudController {
     const s = sec % 60;
     this.timerEl.textContent = `${m}:${s < 10 ? '0' : ''}${s}`;
 
-    // Active Brawl Counter (#brawl-count)
+    // Active Brawl Counter & Level 2 Boss Mode (#brawl-count)
+    const isBossLevel = (state.level || 1) >= 2;
+    if (this.topCenterEl) {
+      this.topCenterEl.classList.toggle('boss-mode', isBossLevel);
+    }
+
     if (this.brawlCountEl) {
       const enemiesList = state.enemies || [];
       const activeCount =
@@ -412,34 +437,38 @@ export class HudController {
           ? state.activeCount
           : enemiesList.filter((e) => e && e.state !== 'ko').length;
 
-      if (activeCount > 0) {
+      if (isBossLevel) {
+        this.brawlCountEl.classList.remove('hidden', 'cleared');
+        this.brawlCountEl.classList.add('intense');
+        this.brawlCountEl.textContent = activeCount > 0 ? 'LVL 2 · BOSS' : 'BOSS DEFEATED';
+      } else if (activeCount > 0) {
         this.brawlCountEl.classList.remove('hidden', 'cleared');
         this.brawlCountEl.classList.toggle('intense', activeCount >= 3);
-        this.brawlCountEl.textContent = `${activeCount} FIGHTING`;
+        this.brawlCountEl.textContent = `LVL 1 · ${activeCount} FIGHTING`;
       } else if (enemiesList.length > 0) {
         this.brawlCountEl.classList.remove('hidden', 'intense');
         this.brawlCountEl.classList.add('cleared');
-        this.brawlCountEl.textContent = 'BAR CLEARED';
+        this.brawlCountEl.textContent = 'LVL 1 CLEARED';
       } else {
         this.brawlCountEl.classList.add('hidden');
       }
     }
 
-    // Enemies (top center bars)
+    // Enemies (top center bars — switches to giant Boss Bar in Level 2!)
     const enemiesList = state.enemies || [];
     this.enemyBars.forEach((ui, idx) => {
       if (!ui || !ui.root) return;
       const en = enemiesList[idx];
-      if (!en) {
+      if (!en || (isBossLevel && idx > 0)) {
         ui.root.classList.add('hidden');
         return;
       }
       ui.root.classList.remove('hidden');
-      ui.name.textContent = en.profile.name;
+      ui.name.textContent = isBossLevel ? `👑 BOSS · ${en.profile.name}` : en.profile.name;
       const pct = Math.max(0, (en.hp / en.maxHp) * 100);
       ui.fill.style.width = `${pct}%`;
       ui.root.classList.toggle('ko', en.state === 'ko');
-      ui.status.textContent = en.state === 'ko' ? 'KO' : en.isDazed ? 'DAZED!' : '';
+      ui.status.textContent = en.state === 'ko' ? 'KO' : en.bossCharging ? 'CHARGE!' : en.isDazed ? 'DAZED!' : '';
     });
   }
 }

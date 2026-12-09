@@ -85,14 +85,16 @@ async function copyTextToClipboard(text) {
 export function buildShareText({
   playerName = 'WALLA',
   won = undefined,
+  score = 0,
   barTab = 0,
   maxCombo = 0,
   takedownCount = 0,
+  level = 1,
   url,
 } = {}) {
   const shareUrl = url || (typeof window !== 'undefined' ? window.location.href : '');
   const fighter = String(playerName || 'WALLA').trim().toUpperCase();
-  const tab = Math.max(0, Math.round(Number(barTab) || 0));
+  const pts = Math.max(0, Math.round(Number(score || barTab) || 0));
   const combo = Math.max(0, Math.round(Number(maxCombo) || 0));
   const takedowns = Math.max(0, Math.round(Number(takedownCount) || 0));
   const tdLabel = takedowns === 1 ? '1 takedown' : `${takedowns} takedowns`;
@@ -101,7 +103,7 @@ export function buildShareText({
   if (won === undefined || won === null) {
     return [
       '🍺 LAST CALL AT ICE & FUEL (Kirkwood, MO)!',
-      `🥊 ${fighter} is calling out the crew — grab a cold one & the baseball bat and settle the tab with Peps, Chip Harness & the regulars!`,
+      `🥊 ${fighter} is calling out the crew — survive Level 1 & beat Boss Mulesy in Level 2!`,
       `Play on your phone: ${shareUrl}`,
     ].join('\n');
   }
@@ -109,15 +111,15 @@ export function buildShareText({
   if (won) {
     return [
       '🍺 LAST CALL AT ICE & FUEL (Kirkwood, MO)!',
-      `🥊 ${fighter} just cleared the bar — $${tab} tab · ${combo}x combo · ${tdLabel}!`,
-      `Think you can survive Peps, Chip Harness & the crew? Play on your phone: ${shareUrl}`,
+      `👑 ${fighter} beat BOSS MULESY & cleared Level 2 — ${pts} PTS · ${combo}x combo · ${tdLabel}!`,
+      `Think you can beat my high score? Play on your phone: ${shareUrl}`,
     ].join('\n');
   }
 
   return [
     '🍺 LAST CALL AT ICE & FUEL (Kirkwood, MO)!',
-    `🤕 ${fighter} got bounced at a $${tab} tab · ${combo}x combo · ${tdLabel} — Peps & Chip Harness still own the bar!`,
-    `Think you can settle the tab? Play on your phone: ${shareUrl}`,
+    `🤕 ${fighter} fell on Level ${level} with ${pts} PTS · ${combo}x combo · ${tdLabel}!`,
+    `Think you can beat Boss Mulesy? Play on your phone: ${shareUrl}`,
   ].join('\n');
 }
 

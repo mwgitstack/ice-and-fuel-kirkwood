@@ -51,8 +51,17 @@
       <!-- World-Projected Floating Prompts & Speech Bubbles -->
       <div id="world-ui"></div>
 
-      <!-- Floating Toast Notifications (WhatsApp share / link copied / fighter swap) -->
+      <!-- Floating Toast Notifications (WhatsApp share / link copied / fighter swap / bonus alerts) -->
       <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Dramatic Arcade Level 2 Boss Splash Banner -->
+      <div id="level-banner" class="level-banner hidden">
+        <div class="level-banner-card">
+          <div id="level-banner-eyebrow" class="level-banner-eyebrow">LEVEL 2 · FINAL BOSS</div>
+          <div id="level-banner-title" class="level-banner-title">MULESY</div>
+          <div id="level-banner-sub" class="level-banner-sub">KING OF THE JUKEBOX · +60 HP SECOND WIND!</div>
+        </div>
+      </div>
 
       <!-- In-Game HUD -->
       <div id="hud" class="hidden">
@@ -60,7 +69,7 @@
         <div class="hud-top-left">
           <div class="player-header">
             <span id="player-name" class="hud-name">WALLA</span>
-            <span id="player-tab" class="hud-tab">$20</span>
+            <span id="player-tab" class="hud-tab">0 PTS</span>
           </div>
           <div class="player-bars-row">
             <div class="hp-segments" id="player-hp-segments"></div>
@@ -233,9 +242,31 @@
           <h2 id="end-title" class="end-title">LAST CALL CHAMPION</h2>
           <p id="end-subtitle" class="end-subtitle"></p>
           <div class="end-stats" id="end-stats"></div>
+          <div id="end-bonuses" class="end-bonuses hidden"></div>
+
+          <!-- Retro Arcade 3-Letter Initials Entry -->
+          <div id="initials-entry-box" class="initials-entry-box">
+            <div class="initials-label">🕹️ ENTER INITIALS FOR HIGH SCORE</div>
+            <div class="initials-row">
+              <input
+                id="initials-input"
+                class="initials-input"
+                type="text"
+                maxlength="3"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="WAL"
+                aria-label="Enter 3-letter arcade initials"
+              />
+              <button type="button" id="btn-save-score" class="btn-save-score">SAVE SCORE</button>
+            </div>
+            <div id="initials-saved-msg" class="initials-saved-msg hidden"></div>
+          </div>
+
           <div class="end-leaderboard">
             <div class="lb-head">
-              <span>🏆 KIRKWOOD HIGH TABS</span>
+              <span>🏆 KIRKWOOD HIGH SCORES</span>
               <span class="lb-mode-badge">LOCAL BOARD</span>
             </div>
             <div id="end-lb-rows" class="lb-rows"></div>

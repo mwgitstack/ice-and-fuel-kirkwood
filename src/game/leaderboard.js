@@ -1,8 +1,35 @@
 import { FIREBASE_DB_URL } from '../config/liveConfig.js';
 
-const LOCAL_SCORES_KEY = 'ice_and_fuel_high_scores_v1';
+const LOCAL_SCORES_KEY = 'ice_and_fuel_high_scores_v2';
+const LAST_INITIALS_KEY = 'ice_and_fuel_last_initials_v1';
 const PRESENCE_TTL_MS = 45000;
 const HEARTBEAT_MS = 18000;
+
+export function sanitizeInitials(raw, fallback = 'WAL') {
+  const cleaned = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 3);
+  return cleaned || String(fallback || 'WAL').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'WAL';
+}
+
+export function loadSavedInitials(fallback = 'WAL') {
+  try {
+    const saved = localStorage.getItem(LAST_INITIALS_KEY);
+    if (saved) return sanitizeInitials(saved, fallback);
+  } catch {
+    // ignore
+  }
+  return sanitizeInitials(fallback, 'WAL');
+}
+
+export function saveLastInitials(initials) {
+  try {
+    localStorage.setItem(LAST_INITIALS_KEY, sanitizeInitials(initials));
+  } catch {
+    // ignore
+  }
+}
 
 function cleanBaseUrl(url) {
   return (url || '').trim().replace(/\/+$/, '');
@@ -64,7 +91,11 @@ export class LiveBoardClient {
 
   _sortScores(list) {
     return [...list]
-      .sort((a, b) => (b.barTab || 0) - (a.barTab || 0) || (b.maxCombo || 0) - (a.maxCombo || 0))
+      .sort(
+        (a, b) =>
+          (b.score ?? b.barTab ?? 0) - (a.score ?? a.barTab ?? 0) ||
+          (b.maxCombo || 0) - (a.maxCombo || 0)
+      )
       .slice(0, 10);
   }
 
@@ -144,12 +175,18 @@ export class LiveBoardClient {
     return this.scores;
   }
 
-  async submitScore({ fighter, barTab, maxCombo, takedownCount, won }) {
+  async submitScore({ initials, fighter, score, barTab, maxCombo, takedownCount, level = 1, won }) {
+    const cleanInit = sanitizeInitials(initials, fighter || 'WAL');
+    saveLastInitials(cleanInit);
+    const totalScore = Math.max(0, Math.round(Number(score ?? barTab) || 0));
     const entry = {
+      initials: cleanInit,
       fighter: String(fighter || 'WALLA').slice(0, 18),
-      barTab: Number(barTab) || 0,
+      score: totalScore,
+      barTab: Math.max(0, Math.round(Number(barTab) || 0)),
       maxCombo: Number(maxCombo) || 0,
       takedownCount: Number(takedownCount) || 0,
+      level: Number(level) || 1,
       won: Boolean(won),
       ts: Date.now(),
     };
@@ -178,10 +215,10 @@ export class LiveBoardClient {
   }
 }
 
-export function renderLeaderboardRows(containerEl, scores, isGlobal) {
+export function renderLeaderboardRows(containerEl, scores, isGlobal, highlightTs = null) {
   if (!containerEl) return;
   if (!scores || scores.length === 0) {
-    containerEl.innerHTML = `<div class="lb-empty">No bar tabs posted yet — clear Ice &amp; Fuel to claim #1!</div>`;
+    containerEl.innerHTML = `<div class="lb-empty">No arcade high scores yet — enter your initials after a brawl to claim #1!</div>`;
     return;
   }
 
@@ -189,12 +226,16 @@ export function renderLeaderboardRows(containerEl, scores, isGlobal) {
     .slice(0, 8)
     .map((s, idx) => {
       const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+      const initials = sanitizeInitials(s.initials || s.fighter || 'PLY');
+      const pts = s.score ?? s.barTab ?? 0;
+      const lvlTag = s.won && (s.level || 1) >= 2 ? '👑 BOSS KO' : `LVL ${s.level || 1}`;
+      const isNew = highlightTs && s.ts === highlightTs;
       return `
-        <div class="lb-row ${idx === 0 ? 'top1' : ''}">
+        <div class="lb-row ${idx === 0 ? 'top1' : ''} ${isNew ? 'just-saved' : ''}">
           <span class="lb-rank">${medal}</span>
-          <span class="lb-fighter">${s.fighter}</span>
-          <span class="lb-meta">${s.maxCombo}x · ${s.takedownCount} TD</span>
-          <span class="lb-tab">$${s.barTab}</span>
+          <span class="lb-initials">${initials}</span>
+          <span class="lb-fighter">${s.fighter} <span class="lb-meta">· ${lvlTag} · ${s.maxCombo}x</span></span>
+          <span class="lb-tab">${pts} PTS</span>
         </div>
       `;
     })

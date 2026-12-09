@@ -532,6 +532,21 @@ html.is-touch-device .world-reticle {
     display: none;
   }
 
+  /* In Level 2 Boss Fight, show a sleek slim Boss Health Bar cleanly on portrait phones! */
+  .hud-top-center.boss-mode {
+    top: calc(var(--sat) + 44px);
+    width: min(86vw, 300px);
+    padding: 5px 10px;
+    gap: 8px;
+  }
+  .hud-top-center.boss-mode .enemy-bar.enemy-left {
+    display: flex !important;
+    width: 100%;
+  }
+  .hud-top-center.boss-mode .clock-box {
+    flex-shrink: 0;
+  }
+
   .clock-box {
     min-width: 0;
     padding: 0;

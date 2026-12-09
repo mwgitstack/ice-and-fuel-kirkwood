@@ -12,7 +12,12 @@ import { createBuschLightCanTexture } from './textures/proceduralTextures.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { VfxSystem } from './game/vfx.js';
 import { triggerHaptic, getComboRank, isComboMilestone, pickRandomLine } from './game/combatJuice.js';
-import { LiveBoardClient, renderLeaderboardRows } from './game/leaderboard.js';
+import {
+  LiveBoardClient,
+  renderLeaderboardRows,
+  loadSavedInitials,
+  sanitizeInitials,
+} from './game/leaderboard.js';
 import { HudController } from './ui/hud.js';
 import { RosterModal } from './ui/rosterModal.js';
 import { TouchControls, isTouchDevice } from './mobile/touchControls.js';
@@ -106,8 +111,8 @@ const endLbRowsEl = document.getElementById('end-lb-rows');
 liveBoard.subscribe(({ isGlobal, onlineCount, scores }) => {
   if (liveOnlineCountEl) liveOnlineCountEl.textContent = String(onlineCount);
   if (lbModalOnlineEl) lbModalOnlineEl.textContent = `🟢 ${onlineCount} PLAYING NOW`;
-  renderLeaderboardRows(modalLbRowsEl, scores, isGlobal);
-  renderLeaderboardRows(endLbRowsEl, scores, isGlobal);
+  renderLeaderboardRows(modalLbRowsEl, scores, isGlobal, game.lastSavedTs);
+  renderLeaderboardRows(endLbRowsEl, scores, isGlobal, game.lastSavedTs);
 });
 liveBoard.startPresence('WALLA');
 
@@ -148,6 +153,7 @@ for (const profile of roster) {
 const bartender = characters.bartender;
 const chud = characters.chud;
 const emily = characters.emily;
+const mulesy = characters.buddy8;
 const allCharactersList = Object.values(characters);
 
 // Reusable 3D Busch Light Can projectile that CHUD chucks at the player at 30s!
@@ -330,6 +336,9 @@ document.querySelectorAll('#fighter-select-strip .fighter-chip').forEach((btn) =
 // ============================================================================
 const game = {
   phase: 'title', // title | intro | blackout | fighting | celebration | victory | defeat
+  level: 1,
+  levelTransitioning: false,
+  bossChar: null,
   timer: 240,
   introTimer: 0,
   blackoutTimer: 0,
@@ -337,7 +346,11 @@ const game = {
   celebrationWon: false,
   winnerChar: null,
   lightLevel: 1.0,
+  score: 0,
   barTab: 20,
+  bonuses: [],
+  scoreSaved: false,
+  lastSavedTs: null,
   tokens: 3,
   combo: 0,
   comboDecay: 0,
@@ -361,6 +374,18 @@ const game = {
   emilyHopStart: new THREE.Vector3(),
   chudEntered: false,
 };
+
+function awardBonus(label, pts, worldPos = null, icon = '⭐') {
+  game.score += pts;
+  game.barTab += Math.round(pts * 0.4);
+  game.bonuses.push({ icon, label, pts });
+  sound.playCashPickup();
+  triggerHaptic('milestone');
+  hud.showToast(`${icon} ${label}! +${pts} PTS`, 2600);
+  if (worldPos) {
+    hud.spawnFloatingNumber(worldPos.clone().add(new THREE.Vector3(0, 0.35, 0)), `+${pts} ${label}!`, camera, 'heal');
+  }
+}
 
 // ============================================================================
 // MOBILE TOUCH CONTROLS + KEYBOARD / MOUSE INPUT
@@ -500,11 +525,65 @@ document.getElementById('btn-share-whatsapp')?.addEventListener('click', async (
   await shareToWhatsApp({
     playerName: player.profile.name,
     won: game.celebrationWon,
+    score: game.score,
     barTab: game.barTab,
     maxCombo: game.maxCombo,
     takedownCount: game.takedownCount,
+    level: game.level,
     directWhatsApp: !isTouchDevice(),
   });
+});
+
+// Wire Retro Arcade 3-Letter Initials High Score Entry!
+const initialsInputEl = document.getElementById('initials-input');
+const btnSaveScoreEl = document.getElementById('btn-save-score');
+const initialsSavedMsgEl = document.getElementById('initials-saved-msg');
+
+async function handleSaveArcadeScore() {
+  if (game.scoreSaved) return;
+  const clean = sanitizeInitials(initialsInputEl?.value, player.profile.name.slice(0, 3));
+  if (initialsInputEl) initialsInputEl.value = clean;
+  game.scoreSaved = true;
+  if (btnSaveScoreEl) btnSaveScoreEl.disabled = true;
+  if (initialsInputEl) initialsInputEl.disabled = true;
+
+  const entry = await liveBoard.submitScore({
+    initials: clean,
+    fighter: player.profile.name,
+    score: game.score,
+    barTab: game.barTab,
+    maxCombo: game.maxCombo,
+    takedownCount: game.takedownCount,
+    level: game.level,
+    won: game.celebrationWon,
+  });
+  game.lastSavedTs = entry.ts;
+  const snap = liveBoard.getSnapshot();
+  renderLeaderboardRows(endLbRowsEl, snap.scores, snap.isGlobal, game.lastSavedTs);
+  renderLeaderboardRows(modalLbRowsEl, snap.scores, snap.isGlobal, game.lastSavedTs);
+
+  sound.playCashPickup();
+  triggerHaptic('milestone');
+  if (initialsSavedMsgEl) {
+    initialsSavedMsgEl.textContent = `✅ SAVED AS "${clean}" — ${game.score} PTS!`;
+    initialsSavedMsgEl.classList.remove('hidden');
+  }
+}
+
+initialsInputEl?.addEventListener('input', () => {
+  initialsInputEl.value = initialsInputEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+});
+initialsInputEl?.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    handleSaveArcadeScore();
+  }
+});
+btnSaveScoreEl?.addEventListener('click', () => {
+  sound.unlock();
+  sound.playButtonTap();
+  handleSaveArcadeScore();
 });
 
 const btnMute = document.getElementById('btn-mute');
@@ -544,13 +623,20 @@ function startMatch() {
   coreRivals[1].resetForMatch(2.5, 0.25, -Math.PI * 0.55);
 
   game.phase = 'intro';
+  game.level = 1;
+  game.levelTransitioning = false;
+  game.bossChar = null;
   game.timer = 240;
   game.introTimer = 10.0;
   game.blackoutTimer = 0;
   game.celebrationTimer = 0;
   game.winnerChar = null;
   game.lightLevel = 1.0;
+  game.score = 0;
   game.barTab = 20;
+  game.bonuses = [];
+  game.scoreSaved = false;
+  game.lastSavedTs = null;
   game.tokens = 3;
   game.combo = 0;
   game.maxCombo = 0;
@@ -572,6 +658,15 @@ function startMatch() {
   game.emilyHopTimer = 0;
   game.chudEntered = false;
 
+  allCharactersList.forEach((c) => {
+    c.isBoss = false;
+    c.bossCharging = false;
+    c.bossChargeWindup = 0;
+    c.bossChargeTimer = 0;
+    c.bossSpecialTimer = 0;
+  });
+  bar.setBossAura(null);
+
   hud.setBlackout(0);
   hud.showDialogue(bartender.profile.name, "Cold one's on the bar if you need a boost before last call!", 4.2);
 }
@@ -582,6 +677,69 @@ function beginBlackoutToFight() {
   game.blackoutTimer = 1.15;
   sound.playRecordScratch();
   hud.showDialogue(bartender.profile.name, "LAST CALL, KIRKWOOD! SETTLE YOUR TAB!", 3.2);
+}
+
+/** Transition cleanly from Level 1 into LEVEL 2: BOSS FIGHT vs. MULESY! */
+function startLevel2Boss() {
+  if (game.phase !== 'fighting' || game.level >= 2) return;
+  game.level = 2;
+  game.levelTransitioning = false;
+  game.activeTakedown = null;
+  game.activeBarSlide = null;
+  game.grabbedEnemy = null;
+  game.timer = Math.max(game.timer, 120);
+
+  // Pick MULESY as the undisputed Level 2 Boss (or FREY if user chose to play as Mulesy!)
+  const boss = mulesy && mulesy !== player ? mulesy : characters.enemy5 !== player ? characters.enemy5 : characters.enemy1;
+  game.bossChar = boss;
+
+  // Reward the player with a +60 HP Second Wind & fresh baseball bat for the Boss Fight!
+  const healAmt = 60;
+  player.hp = Math.min(player.maxHp, player.hp + healAmt);
+  bar.pickupBat.visible = !player.hasBat;
+  hud.spawnFloatingNumber(player.getHeadWorldPosition(), `+${healAmt} LVL 2 HEAL!`, camera, 'heal');
+
+  // Step MULESY front-and-center as the heavyweight Final Boss!
+  boss.root.visible = true;
+  boss.maxHp = 240;
+  boss.resetForMatch(-2.2, 0.95, 0);
+  boss.profile.role = 'enemy';
+  boss.profile.accent = 'orange';
+  boss.isBoss = true;
+  boss.bossSpecialTimer = 4.8;
+  boss.bossCharging = false;
+  boss.bossChargeWindup = 0;
+  boss.bossChargeTimer = 0;
+  boss.bossChargeDir = new THREE.Vector3(0, 0, 1);
+  boss.aiCooldown = 1.6;
+  boss.heldPint.visible = false;
+  boss.provoked = true;
+
+  const toPlayer = Math.atan2(player.position.x - boss.position.x, player.position.z - boss.position.z);
+  boss.facingAngle = toPlayer;
+  boss.targetFacing = toPlayer;
+
+  enemies = [boss];
+
+  sound.playRecordScratch();
+  sound.playCrowdOoh();
+  triggerHaptic('ko');
+  game.cameraShake = 0.3;
+  vfx.spawnHitBurst(boss.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xff4444, 24, 5.8);
+  bar.knockPropsNear(boss.position, 2.2, 4.5);
+
+  hud.showLevelBanner(
+    'LEVEL 2 · FINAL BOSS',
+    boss.profile.name,
+    'KING OF THE JUKEBOX · +60 HP SECOND WIND!',
+    2800
+  );
+  hud.showDialogue(
+    boss.profile.name,
+    `LEVEL 2!! ${boss.profile.name} RUNS ICE & FUEL — STEP UP TO THE BOSS!!`,
+    4.0
+  );
+  cheerRegulars();
 }
 
 function finishMatch(won) {
@@ -596,6 +754,7 @@ function finishMatch(won) {
   game.activeTakedown = null;
   game.activeBarSlide = null;
   game.grabbedEnemy = null;
+  bar.setBossAura(null);
 
   winner.state = 'chug';
   winner.chugTimer = 0;
@@ -622,34 +781,63 @@ function finishMatch(won) {
   const title = document.getElementById('end-title');
   const sub = document.getElementById('end-subtitle');
   const stats = document.getElementById('end-stats');
+  const bonusesEl = document.getElementById('end-bonuses');
 
   if (won) {
-    eyebrow.textContent = 'ICE & FUEL · TAB SETTLED';
+    eyebrow.textContent = 'LEVEL 2 CLEARED · BOSS MULESY DEFEATED';
     title.textContent = `${winner.profile.name} TAKES THE CROWN!`;
-    sub.textContent = `${winner.profile.name} cleared out Kirkwood Ice & Fuel Co. and earned a victory chug! The whole crew owes you a round of wings.`;
+    sub.textContent = `${winner.profile.name} survived Level 1, knocked out Boss ${game.bossChar?.profile.name || 'MULESY'}, and earned the victory chug!`;
   } else {
-    eyebrow.textContent = '1:30 AM · LAST CALL';
+    eyebrow.textContent = `LEVEL ${game.level} · LAST CALL`;
     title.textContent = `${winner.profile.name} WINS THE BAR!`;
     sub.textContent =
       player.hp <= 0
-        ? `${winner.profile.name} chugs the victory pint over ${player.profile.name}. Shake it off and run it back!`
-        : `${bartender.profile.name} called last call before you finished the brawl. Put it on the tab and run it back!`;
+        ? `${winner.profile.name} chugs the victory pint over ${player.profile.name}. Enter your initials and run it back!`
+        : `${bartender.profile.name} called last call before you finished Level ${game.level}. Enter your initials and run it back!`;
   }
 
   stats.innerHTML = `
-    <div class="stat-tile"><div class="val">$${game.barTab}</div><div class="lbl">Bar Tab Won</div></div>
+    <div class="stat-tile"><div class="val">${game.score}</div><div class="lbl">Final Score</div></div>
+    <div class="stat-tile"><div class="val">LVL ${game.level}</div><div class="lbl">${won ? 'Boss Cleared' : 'Reached'}</div></div>
     <div class="stat-tile"><div class="val">${game.maxCombo}x</div><div class="lbl">Best Combo</div></div>
-    <div class="stat-tile"><div class="val">${game.takedownCount}</div><div class="lbl">Bar Takedowns</div></div>
   `;
 
-  // Record this match on the Kirkwood High Score Board!
-  liveBoard.submitScore({
-    fighter: player.profile.name,
-    barTab: game.barTab,
-    maxCombo: game.maxCombo,
-    takedownCount: game.takedownCount,
-    won,
-  });
+  // Show all Kirkwood Bonus Bounties earned this run (e.g. BRAD KO +100, JUKEBOX SMASH +75, BOSS SLAYER +250!)
+  if (bonusesEl) {
+    if (game.bonuses.length > 0) {
+      // Collapse duplicate bonus labels cleanly with counts
+      const grouped = new Map();
+      for (const b of game.bonuses) {
+        const key = `${b.icon} ${b.label}`;
+        const prev = grouped.get(key) || { icon: b.icon, label: b.label, pts: 0, count: 0 };
+        prev.pts += b.pts;
+        prev.count += 1;
+        grouped.set(key, prev);
+      }
+      bonusesEl.innerHTML = [...grouped.values()]
+        .map(
+          (b) =>
+            `<span class="bonus-pill">${b.icon} ${b.label}${b.count > 1 ? ` ×${b.count}` : ''} +${b.pts}</span>`
+        )
+        .join('');
+      bonusesEl.classList.remove('hidden');
+    } else {
+      bonusesEl.innerHTML = '';
+      bonusesEl.classList.add('hidden');
+    }
+  }
+
+  // Prepare Retro Arcade 3-Letter Initials Entry Box
+  game.scoreSaved = false;
+  if (initialsInputEl) {
+    initialsInputEl.disabled = false;
+    initialsInputEl.value = loadSavedInitials(player.profile.name.slice(0, 3));
+  }
+  if (btnSaveScoreEl) btnSaveScoreEl.disabled = false;
+  if (initialsSavedMsgEl) initialsSavedMsgEl.classList.add('hidden');
+
+  const snap = liveBoard.getSnapshot();
+  renderLeaderboardRows(endLbRowsEl, snap.scores, snap.isGlobal, null);
 }
 
 // ============================================================================
@@ -665,7 +853,16 @@ function getStandingActiveCount() {
 
 function tryProvokePatron(patron, reason = 'bump') {
   if (!patron || patron === bartender || patron === player) return false;
-  if (patron.state === 'ko' || enemies.includes(patron)) return false;
+  if (patron.state === 'ko' || patron.state === 'bar_dance' || enemies.includes(patron)) return false;
+
+  // Save Level 2 Final Boss MULESY for his epic Level 2 Boss Showdown!
+  if (game.level === 1 && patron === mulesy && mulesy !== player) {
+    if (!patron._bossTeaseCd || patron._bossTeaseCd <= 0) {
+      patron._bossTeaseCd = 4.0;
+      hud.showDialogue(patron.profile.name, "EASY PAL — SAVE IT FOR LEVEL 2! I'M THE BOSS!", 2.5);
+    }
+    return false;
+  }
 
   if (getStandingActiveCount() >= MAX_ACTIVE_FIGHTERS) {
     return false;
@@ -755,12 +952,20 @@ function registerComboHit(amount = 1) {
   game.combo += amount;
   game.maxCombo = Math.max(game.maxCombo, game.combo);
   game.comboDecay = 3.0;
+  game.score += amount * 6;
   if (isComboMilestone(game.combo)) {
     sound.playComboMilestone(game.combo);
     triggerHaptic('milestone');
     const rank = getComboRank(game.combo);
     if (rank) {
       hud.spawnFloatingNumber(player.getHeadWorldPosition(), rank.label, camera, 'heavy');
+    }
+    if (game.combo === 5) {
+      awardBonus('5x COMBO STREAK', 50, player.getHeadWorldPosition(), '🔥');
+    } else if (game.combo === 10) {
+      awardBonus('10x UNSTOPPABLE', 100, player.getHeadWorldPosition(), '🔥');
+    } else if (game.combo === 15) {
+      awardBonus('15x KIRKWOOD LEGEND', 150, player.getHeadWorldPosition(), '🔥');
     }
   }
 }
@@ -934,8 +1139,10 @@ function triggerJukeboxSmash(en) {
     'heavy'
   );
   if (firstSmash) {
+    awardBonus('JUKEBOX SMASHER', 75, jbPos, '🎵');
     hud.showDialogue(bartender.profile.name, "MY JUKEBOX!! THAT'S $500 ON YOUR TAB!!", 3.6);
   } else {
+    game.score += 30;
     hud.showDialogue(en.profile.name, 'BZZZT!! WATCH THE LIVE WIRES!!', 2.2);
   }
   cheerRegulars();
@@ -977,6 +1184,7 @@ function throwGrabbedEnemy() {
   game.cameraShake = 0.24;
   game.hitstop = 0.055;
   game.barTab += 10;
+  game.score += 20;
 
   hud.spawnFloatingNumber(en.getHeadWorldPosition(), `THROWN! -${throwDmg}`, camera, 'heavy');
   vfx.spawnHitBurst(en.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffae3d, 16, 5.2);
@@ -1129,6 +1337,19 @@ function handleEnemyKO(en) {
   if (enemies.includes(en)) {
     game.barTab += 25;
   }
+  game.score += 50;
+
+  // Special Kirkwood Bounties & Bonus Points!
+  const headPos = en.getHeadWorldPosition();
+  if (en.isBoss) {
+    awardBonus(`${en.profile.name} BOSS SLAYER`, 250, headPos, '👑');
+  } else if (en.profile.id === 'buddy9') {
+    awardBonus('BRAD KO BONUS', 100, headPos, '🏈');
+  } else if (en.profile.id === 'chud') {
+    awardBonus('CHUD SLAYER', 100, headPos, '👴');
+  } else if (en.profile.id === 'buddy10') {
+    awardBonus('LIL RO UPSET', 75, headPos, '💪');
+  }
 
   // Adrenaline Surge heal on every KO so you stay hyped through the whole bar!
   if (player.hp > 0 && player.hp < player.maxHp) {
@@ -1136,13 +1357,21 @@ function handleEnemyKO(en) {
     hud.spawnFloatingNumber(player.getHeadWorldPosition(), '+20 KO RUSH!', camera, 'heal');
   }
 
-  hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'KNOCKOUT!', camera, 'heavy');
+  hud.spawnFloatingNumber(headPos, 'KNOCKOUT!', camera, 'heavy');
   cheerRegulars();
 
   if (enemies.every((e) => e.state === 'ko')) {
-    setTimeout(() => {
-      if (game.phase === 'fighting') finishMatch(true);
-    }, 1100);
+    if (game.level === 1 && !game.levelTransitioning) {
+      game.levelTransitioning = true;
+      awardBonus('LEVEL 1 CLEARED', 75, player.getHeadWorldPosition(), '🍻');
+      setTimeout(() => {
+        if (game.phase === 'fighting') startLevel2Boss();
+      }, 1150);
+    } else if (game.level >= 2) {
+      setTimeout(() => {
+        if (game.phase === 'fighting') finishMatch(true);
+      }, 1250);
+    }
   }
 }
 
@@ -1273,6 +1502,7 @@ function updateTakedown(dt) {
     game.hitstop = 0.09;
     game.cameraShake = 0.34;
     game.barTab += hotspot.tabBonus;
+    game.score += 40;
     game.takedownCount += 1;
     registerComboHit(2);
 
@@ -1296,11 +1526,12 @@ function updateTakedown(dt) {
       vfx.spawnWoodSplinters(hotspot.pos, 18);
       vfx.spawnDustPuff(hotspot.pos.clone().setY(0.15), 12);
     } else if (hotspot.id === 'jukebox') {
-      bar.smashJukebox();
+      const firstJb = bar.smashJukebox();
       sound.playJukeboxSmash();
       vfx.spawnElectricSparks(hotspot.pos, 24);
       vfx.spawnGlassShards(hotspot.pos, 0x52e0ff, 22);
       game.slowMoTimer = 0.24;
+      if (firstJb) awardBonus('JUKEBOX SMASHER', 75, hotspot.pos, '🎵');
       hud.showDialogue(bartender.profile.name, "MY JUKEBOX!! THAT'S $500 ON YOUR TAB!!", 3.4);
     } else if (hotspot.id === 'surfboard') {
       sound.playBatCrack();
@@ -1386,6 +1617,7 @@ function updateBarSlide(dt) {
     game.barTab += 25;
     game.takedownCount += 1;
     registerComboHit(2);
+    awardBonus('OAK BAR SLIDER', 60, target.getHeadWorldPosition(), '🍻');
 
     sound.playWoodSlam();
     sound.playGlassCrash();
@@ -1547,6 +1779,7 @@ function updatePlayer(dt) {
               game.barTab += 12;
 
               const headPos = en.getHeadWorldPosition();
+              awardBonus('LONGNECK SMASH', 40, headPos, '🍾');
               vfx.spawnGlassShards(headPos, player.bottleTint || 0xc97b28, 24);
               vfx.spawnBeerSpray(headPos, 18);
               vfx.spawnHitBurst(headPos, 0xffe484, 16, 5.2);
@@ -1704,6 +1937,91 @@ function updateEnemies(dt) {
     if (en.jukeboxSmashCooldown > 0) en.jukeboxSmashCooldown -= dt;
     if (en.state === 'ko' || en.state === 'grabbed' || en.state === 'bar_slide') return;
 
+    // LEVEL 2 BOSS SPECIAL MOVE: MULESY BULL RUSH CHARGE!
+    if (en.isBoss && !en.isDazed && en.state !== 'hit' && en.state !== 'knockdown') {
+      if (en.bossChargeWindup > 0) {
+        en.bossChargeWindup -= dt;
+        en.velocity.multiplyScalar(Math.pow(0.01, dt));
+        const toP = player.position.clone().sub(en.position).setY(0);
+        if (toP.lengthSq() > 0.01) {
+          toP.normalize();
+          en.bossChargeDir.copy(toP);
+          en.targetFacing = Math.atan2(toP.x, toP.z);
+        }
+        en.setWindupGlow(true, 'both');
+        if (en.bossChargeWindup <= 0) {
+          en.bossCharging = true;
+          en.bossChargeTimer = 0.65;
+          en.bossChargeHit = false;
+          en.state = 'shove';
+          en.stateTimer = 0.65;
+          sound.playWhoosh(true);
+          vfx.spawnDustPuff(en.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 10);
+        }
+        return;
+      }
+
+      if (en.bossCharging) {
+        en.bossChargeTimer -= dt;
+        en.velocity.set(en.bossChargeDir.x * 9.2, 0, en.bossChargeDir.z * 9.2);
+        en.position.addScaledVector(en.velocity, dt);
+        bar.pushPropsWithMover(en.position, en.velocity, en.radius + 0.15, true);
+        resolveEnvironmentCollisions(en);
+
+        const distP = en.position.distanceTo(player.position);
+        if (!en.bossChargeHit && distP < 1.25 && player.invulnTimer <= 0 && !game.activeTakedown) {
+          en.bossChargeHit = true;
+          const dmg = 14;
+          player.hp = Math.max(0, player.hp - dmg);
+          player.state = 'hit';
+          player.stateTimer = 0.35;
+          player.triggerHitFlash();
+          game.combo = 0;
+          game.cameraShake = 0.32;
+          hud.flashHit(true);
+          sound.playPunch(3);
+          triggerHaptic('ko');
+          player.velocity.set(en.bossChargeDir.x * 8.5, 0, en.bossChargeDir.z * 8.5);
+          vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.15, 0)), 0xff4d4d, 16, 5.2);
+          hud.spawnFloatingNumber(player.getHeadWorldPosition(), `BULL RUSH! -${dmg}`, camera, 'heavy');
+          if (player.hp <= 0) {
+            player.state = 'ko';
+            sound.playKO();
+            setTimeout(() => {
+              if (game.phase === 'fighting') finishMatch(false);
+            }, 1300);
+          }
+        }
+
+        if (en.bossChargeTimer <= 0) {
+          en.bossCharging = false;
+          en.setWindupGlow(false, 'both');
+          en.bossSpecialTimer = 6.2 + Math.random() * 2.0;
+          if (!en.bossChargeHit) {
+            // Player dodged Mulesy's bull rush -> brief stagger punish window!
+            en.state = 'hit';
+            en.stateTimer = 0.85;
+            en.daze = Math.min(100, en.daze + 45);
+            hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'DODGED! PUNISH!', camera, 'heal');
+          } else {
+            en.state = 'idle';
+          }
+        }
+        return;
+      }
+
+      if (en.bossSpecialTimer > 0) {
+        en.bossSpecialTimer -= dt;
+      } else if (en.state === 'idle' && en.position.distanceTo(player.position) > 2.0) {
+        en.bossChargeWindup = 0.72;
+        en.bossSpecialTimer = 7.0;
+        sound.playRecordScratch();
+        hud.showDialogue(en.profile.name, `${en.profile.name} EXPRESS COMING THROUGH!! DODGE!`, 2.2);
+        hud.spawnFloatingNumber(en.getHeadWorldPosition(), '⚠️ BULL RUSH!', camera, 'heavy');
+        return;
+      }
+    }
+
     if (en.isDazed) {
       en.dazeTimer -= dt;
       if (en.dazeTimer <= 0) {
@@ -1723,7 +2041,7 @@ function updateEnemies(dt) {
         const d = en.position.distanceTo(player.position);
         if (d < 1.42 && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.attackHasHit = true;
-          const mult = en.profile.damageMult || 1;
+          const mult = (en.profile.damageMult || 1) * (en.isBoss ? 1.65 : 1);
           const dmg = Math.round(5 * mult);
           player.hp = Math.max(0, player.hp - dmg);
           player.state = 'hit';
@@ -1847,6 +2165,9 @@ function updateAmbientNpcs(dt) {
   }
 
   const bystanders = getAllSeatedBystanders();
+  for (const reg of bystanders) {
+    if (reg._bossTeaseCd > 0) reg._bossTeaseCd -= dt;
+  }
   if (game.phase === 'fighting') {
     const playerSpeed = Math.hypot(player.velocity.x, player.velocity.z);
     for (const reg of bystanders) {
@@ -2310,20 +2631,21 @@ function animate() {
     }
   }
 
+  bar.setBossAura(
+    game.level >= 2 && game.bossChar && game.bossChar.state !== 'ko' ? game.bossChar.position : null,
+    Boolean(game.bossChar && (game.bossChar.bossCharging || game.bossChar.bossChargeWindup > 0))
+  );
   bar.update(dt, elapsed, game.lightLevel);
   skylar.update(dt, elapsed, game.phase === 'fighting' ? player.position : null, (dropType, dropPos) => {
     if (dropType === 'money') {
       game.barTab += 15;
-      sound.playCashPickup();
-      triggerHaptic('tap');
+      awardBonus('STARBOI CASH', 25, dropPos, '✨');
       vfx.spawnHitBurst(dropPos, 0x6ef79a, 8, 2.8);
-      hud.spawnFloatingNumber(dropPos, '+$15 STARBOI CASH!', camera, 'heal');
     } else {
       player.hp = Math.min(player.maxHp, player.hp + 15);
       sound.playPintDrink();
-      triggerHaptic('tap');
+      awardBonus('STARBOI WING', 25, dropPos, '🍗');
       vfx.spawnHitBurst(dropPos, 0xffa838, 8, 2.8);
-      hud.spawnFloatingNumber(dropPos, '+15 HOT WING!', camera, 'heal');
     }
   });
   for (const ch of allCharactersList) {
@@ -2343,6 +2665,8 @@ function animate() {
     hud.update(rawDt, {
       player,
       enemies: hudEnemies,
+      level: game.level,
+      score: game.score,
       barTab: game.barTab,
       tokens: game.tokens,
       combo: game.combo,

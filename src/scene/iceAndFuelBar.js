@@ -1331,6 +1331,30 @@ export function buildIceAndFuelBar(scene) {
     beaconMat.color.setHex(colorHex);
   }
 
+  // Menacing crimson-gold Level 2 Boss Aura ring under MULESY!
+  const bossAuraMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b3b,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const bossAuraRing = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.78, 32), bossAuraMat);
+  bossAuraRing.rotation.x = -Math.PI / 2;
+  bossAuraRing.position.set(0, 0.022, 0);
+  bossAuraRing.visible = false;
+  root.add(bossAuraRing);
+
+  function setBossAura(pos, isCharging = false) {
+    if (!pos) {
+      bossAuraRing.visible = false;
+      return;
+    }
+    bossAuraRing.visible = true;
+    bossAuraRing.position.set(pos.x, 0.022, pos.z);
+    bossAuraMat.color.setHex(isCharging ? 0xffd54f : 0xff3b3b);
+  }
+
   // 12. SPINNING WOOD & BRASS CEILING FANS IN THE DINING ROOM
   const ceilingFans = [];
   [
@@ -1544,6 +1568,14 @@ export function buildIceAndFuelBar(scene) {
       hotspotBeacon.scale.set(s, s, 1);
       hotspotBeacon.rotation.z += dt * 1.6;
       beaconMat.opacity = 0.55 + Math.sin(elapsed * 6.5) * 0.22;
+    }
+
+    // Pulse Level 2 Boss Aura ring
+    if (bossAuraRing.visible) {
+      const bs = 1.0 + Math.sin(elapsed * 8.0) * 0.12;
+      bossAuraRing.scale.set(bs, bs, 1);
+      bossAuraRing.rotation.z -= dt * 2.2;
+      bossAuraMat.opacity = 0.52 + Math.sin(elapsed * 8.0) * 0.24;
     }
 
     // Bob pickup pint slightly if visible
@@ -1832,6 +1864,7 @@ export function buildIceAndFuelBar(scene) {
       v.mesh.visible = false;
     });
     hotspotBeacon.visible = false;
+    bossAuraRing.visible = false;
   }
 
   return {
@@ -1851,6 +1884,7 @@ export function buildIceAndFuelBar(scene) {
     smashJukebox,
     isJukeboxSmashed: () => jukeboxSmashed,
     setHotspotBeacon,
+    setBossAura,
     findNearestBottle,
     takeBottle,
     setOnGlassShatter: (fn) => {
