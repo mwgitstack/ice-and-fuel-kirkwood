@@ -1418,6 +1418,106 @@ export function createRunningVestTexture() {
   return finalizeTexture(c, 1, 1, true);
 }
 
+/** Walla's heather charcoal-navy quarter-zip, orange-white striped collar, 1897 crest & hanging shades! */
+export function createWallaQuarterZipTexture() {
+  const c = makeCanvas(512, 256);
+  const ctx = c.getContext('2d');
+
+  // Heather charcoal-navy quarter-zip knit base
+  ctx.fillStyle = '#38414d';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle knit heather texture
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+  for (let y = 0; y < 256; y += 4) {
+    for (let x = (y % 8 === 0 ? 0 : 2); x < 512; x += 6) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  // Dark inner collar lining at top
+  ctx.fillStyle = '#252c36';
+  ctx.fillRect(0, 0, 512, 18);
+
+  // Helper to draw front details wrapping around the u=0 / u=1 seam (center front at x=0 and x=512)
+  const drawFront = (cx) => {
+    ctx.save();
+    // Orange-and-white striped button-up V-neck peeking out of the quarter-zip!
+    ctx.beginPath();
+    ctx.moveTo(cx - 46, 0);
+    ctx.lineTo(cx + 46, 0);
+    ctx.lineTo(cx, 88);
+    ctx.closePath();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#f8f5ef';
+    ctx.fillRect(cx - 50, 0, 100, 92);
+    ctx.fillStyle = '#e88b2e';
+    for (let sx = -52; sx <= 52; sx += 11) {
+      ctx.fillRect(cx + sx, 0, 4.5, 92);
+    }
+    ctx.restore();
+
+    // Crisp quarter-zip lapel borders & metal zip seam
+    ctx.strokeStyle = '#1f252e';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 46, 0);
+    ctx.lineTo(cx, 88);
+    ctx.lineTo(cx + 46, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#1f252e';
+    ctx.fillRect(cx - 3, 84, 6, 48);
+
+    // Black Wayfarer sunglasses hanging neatly from the quarter-zip V-neck!
+    ctx.fillStyle = '#111317';
+    ctx.beginPath();
+    ctx.roundRect(cx - 16, 74, 24, 34, 6);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(cx - 14, 114, 22, 32, 6);
+    ctx.fill();
+    // Subtle lens sheen
+    ctx.fillStyle = '#2b323d';
+    ctx.beginPath();
+    ctx.roundRect(cx - 12, 79, 16, 24, 4);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(cx - 10, 119, 14, 22, 4);
+    ctx.fill();
+    // Sunglasses bridge & temple arm
+    ctx.fillStyle = '#111317';
+    ctx.fillRect(cx - 8, 106, 8, 10);
+    ctx.fillRect(cx + 4, 72, 6, 76);
+
+    // Crisp white/navy "1897" shield crest on left chest!
+    const crestX = cx + 62;
+    const crestY = 104;
+    ctx.fillStyle = '#1e2736';
+    ctx.strokeStyle = '#eef2f6';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(crestX - 16, crestY - 18);
+    ctx.lineTo(crestX + 16, crestY - 18);
+    ctx.lineTo(crestX + 14, crestY + 6);
+    ctx.lineTo(crestX, crestY + 20);
+    ctx.lineTo(crestX - 14, crestY + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('1897', crestX, crestY + 3);
+    ctx.restore();
+  };
+
+  drawFront(0);
+  drawFront(512);
+
+  return finalizeTexture(c, 1, 1, true);
+}
+
 /** Crisp icy-blue & silver "BUSCH LIGHT" beer can label for Chud's thrown can! */
 export function createBuschLightCanTexture() {
   const c = makeCanvas(256, 256);

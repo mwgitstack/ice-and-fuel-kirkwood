@@ -7,6 +7,7 @@ import {
   createTourCrewneckTexture,
   createRamsJerseyTexture,
   createRunningVestTexture,
+  createWallaQuarterZipTexture,
   createSpeckleShirtTexture,
 } from '../textures/proceduralTextures.js';
 
@@ -1030,6 +1031,9 @@ export class BarCharacter {
     } else if (p.shirtPattern === 'salomon') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createRunningVestTexture();
+    } else if (p.shirtPattern === 'walla_qzip') {
+      this.materials.shirtMat.color.set('#ffffff');
+      this.materials.shirtMat.map = createWallaQuarterZipTexture();
     } else if (p.shirtPattern === 'speckle') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createSpeckleShirtTexture(

@@ -7,19 +7,25 @@ export const DEFAULT_ROSTER = [
   {
     id: 'player',
     name: 'WALLA',
-    tagline: 'Kirkwood OG · Never Skips Wing Night',
+    tagline: 'Kirkwood OG · Quarter-Zip & Game-Day Shades',
     role: 'player',
-    shirtColor: '#2d5a3b',
-    pantsColor: '#484d57',
-    shoeColor: '#d9d4c7',
-    skinTone: '#e6b896',
-    hairColor: '#2a1f1a',
-    hat: 'beanie',
+    shirtColor: '#38414d',
+    shirtPattern: 'walla_qzip',
+    pantsColor: '#5c564b',
+    shoeColor: '#e2ddd2',
+    skinTone: '#ecc2a6',
+    eyeColor: '#36261d',
+    hairColor: '#3a2d25',
+    beardColor: '#5c4e44',
+    hairStyle: 'swept',
+    hat: 'none',
     hatColor: '#1d2128',
-    beard: true,
+    beard: false,
+    stubble: true,
+    smile: 'big',
     glasses: false,
-    build: 1.0,
-    height: 1.0,
+    build: 1.04,
+    height: 1.02,
     maxHp: 160,
     photoUrl: null,
     lines: {
@@ -732,7 +738,7 @@ export const DEFAULT_ROSTER = [
   },
 ];
 
-const STORAGE_KEY = 'ice_and_fuel_roster_v24';
+const STORAGE_KEY = 'ice_and_fuel_roster_v25';
 
 export function loadRoster() {
   try {
