@@ -670,4 +670,44 @@ export class VfxSystem {
       d.mat.opacity = d.startOpacity * (1 - t) * (1 - t);
     }
   }
+
+  /** High-voltage cyan/white electrical spark burst + smoke for smashed jukebox! */
+  spawnElectricSparks(pos, count = 18) {
+    if (!pos) return;
+    this._tmpPos.set(pos.x, pos.y, pos.z);
+    this._spawnLight(this._tmpPos, 0x52e0ff, 9.5, 5.2, 0.24);
+    this._spawnRing(this._tmpPos, 0x52e0ff, 0.24, 6.2, 0.7, 0.92, 0);
+
+    const sparkPalette = [0x6ce5ff, 0xffffff, 0xffcf4d, 0x38b6ff];
+    for (let i = 0; i < count; i++) {
+      const mesh = this._acquireMesh('spark', sparkPalette[i % sparkPalette.length]);
+      mesh.position.copy(this._tmpPos);
+      this._tmpDir
+        .set(Math.random() * 0.9 + 0.15, Math.random() * 0.95 + 0.1, (Math.random() - 0.5) * 1.4)
+        .normalize();
+      const mag = 3.2 + Math.random() * 5.4;
+      const vx = this._tmpDir.x * mag;
+      const vy = this._tmpDir.y * mag;
+      const vz = this._tmpDir.z * mag;
+      const maxLife = 0.26 + Math.random() * 0.28;
+      this._pushParticle({
+        type: 'spark',
+        mesh,
+        vx,
+        vy,
+        vz,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        life: maxLife,
+        maxLife,
+        gravity: 13.5,
+        drag: 1.4,
+        bounce: 0.45,
+        alignVel: true,
+        baseScale: 1.25,
+      });
+    }
+    this.spawnDustPuff(this._tmpPos, Math.min(8, Math.ceil(count * 0.45)));
+  }
 }

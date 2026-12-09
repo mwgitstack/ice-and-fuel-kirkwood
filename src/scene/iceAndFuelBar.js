@@ -52,8 +52,10 @@ export function buildIceAndFuelBar(scene) {
     new THREE.MeshStandardMaterial({
       map: floorTex.map,
       roughnessMap: floorTex.roughnessMap,
-      roughness: 0.62,
-      metalness: 0.12,
+      bumpMap: floorTex.roughnessMap,
+      bumpScale: 0.028,
+      roughness: 0.56,
+      metalness: 0.16,
     })
   );
   floor.rotation.x = -Math.PI / 2;
@@ -185,15 +187,36 @@ export function buildIceAndFuelBar(scene) {
     barGroup.add(panel);
   }
 
-  // Glossy varnished oak countertop
+  // Glossy varnished oak countertop with real clearcoat specular reflections!
   const barTop = new THREE.Mesh(
     new THREE.BoxGeometry(barLength + 0.24, 0.09, 0.96),
-    new THREE.MeshStandardMaterial({ map: barTopTex, roughness: 0.22, metalness: 0.1 })
+    new THREE.MeshPhysicalMaterial({
+      map: barTopTex,
+      bumpMap: barTopTex,
+      bumpScale: 0.012,
+      roughness: 0.18,
+      metalness: 0.06,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.14,
+    })
   );
   barTop.position.set(barCenterX, 1.1, barZ + 0.06);
   barTop.castShadow = true;
   barTop.receiveShadow = true;
   barGroup.add(barTop);
+
+  // Warm amber under-bar LED glow strip tucked beneath the oak counter lip!
+  const underBarLed = new THREE.Mesh(
+    new THREE.BoxGeometry(barLength + 0.1, 0.028, 0.03),
+    new THREE.MeshBasicMaterial({ color: 0xffb347 })
+  );
+  underBarLed.position.set(barCenterX, 1.035, barZ + 0.41);
+  barGroup.add(underBarLed);
+
+  // Cool cyan-blue Ice & Fuel neon rim-light spilling across the bar & fighters!
+  const barNeonSpill = new THREE.PointLight(0x28c8ff, 3.4, 7.8, 1.5);
+  barNeonSpill.position.set(-2.9, 2.55, -2.95);
+  barGroup.add(barNeonSpill);
 
   // Brass footrail along front of bar
   const footrail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, barLength, 12), brassMat);
@@ -681,7 +704,7 @@ export function buildIceAndFuelBar(scene) {
     return g;
   }
 
-  [-5.2, -3.6, -2.5, -0.9, 0.1].forEach((bx, idx) => {
+  [-5.95, -5.2, -4.45, -3.6, -2.5, -1.75, -0.9, -0.15, 0.45].forEach((bx, idx) => {
     const p = makePintGlass(bx, 1.15, barZ + 0.22, false);
     knockableProps.push({
       mesh: p,
@@ -694,6 +717,7 @@ export function buildIceAndFuelBar(scene) {
       mass: 0.4,
       kind: 'small',
       isGlass: true,
+      onBarTop: true,
       floorY: 0.08,
     });
     if (idx % 2 === 0) {
@@ -1117,43 +1141,195 @@ export function buildIceAndFuelBar(scene) {
   createBurgundyChair(4.7, 2.05, Math.PI);
   createBurgundyChair(5.85, 1.2, -Math.PI / 2);
 
-  // 11. DIVE BAR JUKEBOX ON THE LEFT WALL (Interactive Takedown Hotspot!)
+  // 11. DESTRUCTIBLE HERO DIVE-BAR JUKEBOX ON THE LEFT WALL!
   const jukebox = new THREE.Group();
   jukebox.position.set(-6.88, 0, 0.55);
   jukebox.rotation.y = Math.PI / 2;
 
-  const jbBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.55, 0.58), darkWoodMat);
+  const jbBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.98, 1.56, 0.6),
+    new THREE.MeshPhysicalMaterial({ color: 0x3b1d12, roughness: 0.38, metalness: 0.12, clearcoat: 0.55 })
+  );
   jbBody.position.y = 0.78;
   jbBody.castShadow = true;
   jukebox.add(jbBody);
 
-  const jbArch = new THREE.Mesh(
-    new THREE.TorusGeometry(0.42, 0.055, 10, 20, Math.PI),
-    new THREE.MeshStandardMaterial({
-      color: 0xffa62b,
-      emissive: 0xff7b1c,
-      emissiveIntensity: 2.0,
-    })
-  );
-  jbArch.position.set(0, 1.32, 0.29);
+  // Polished chrome side trim rails & speaker grille
+  [-0.46, 0.46].forEach((rx) => {
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.48, 10), chromeMat);
+    rail.position.set(rx, 0.76, 0.3);
+    jukebox.add(rail);
+  });
+  for (let g = 0; g < 5; g++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.022, 0.025), brassMat);
+    slat.position.set(0, 0.22 + g * 0.082, 0.31);
+    jukebox.add(slat);
+  }
+
+  const jbArchMat = new THREE.MeshStandardMaterial({
+    color: 0xffa62b,
+    emissive: 0xff7b1c,
+    emissiveIntensity: 2.2,
+  });
+  const jbArch = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.055, 10, 22, Math.PI), jbArchMat);
+  jbArch.position.set(0, 1.32, 0.3);
   jukebox.add(jbArch);
 
-  const jbPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.68, 0.62),
-    new THREE.MeshStandardMaterial({
-      color: 0x3ec8ff,
-      emissive: 0x1e88e5,
-      emissiveIntensity: 1.2,
-    })
-  );
-  jbPanel.position.set(0, 1.04, 0.3);
+  // Inner cyan neon arch tube
+  const jbInnerArchMat = new THREE.MeshStandardMaterial({
+    color: 0x52e0ff,
+    emissive: 0x1eb8ff,
+    emissiveIntensity: 1.8,
+  });
+  const jbInnerArch = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.026, 8, 18, Math.PI), jbInnerArchMat);
+  jbInnerArch.position.set(0, 1.32, 0.31);
+  jukebox.add(jbInnerArch);
+
+  const jbPanelMat = new THREE.MeshStandardMaterial({
+    color: 0x267cb8,
+    emissive: 0x1668b8,
+    emissiveIntensity: 1.15,
+    roughness: 0.16,
+    metalness: 0.25,
+  });
+  const jbPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.64), jbPanelMat);
+  jbPanel.position.set(0, 1.04, 0.31);
   jukebox.add(jbPanel);
 
-  const jbLight = new THREE.PointLight(0xff8c2e, 2.4, 4.5, 1.6);
-  jbLight.position.set(0, 1.2, 0.55);
+  // Animated glowing graphic equalizer bars + spinning vinyl record behind the glass!
+  const jbEqBars = [];
+  const eqColors = [0xff4b5c, 0xffa62b, 0xffe066, 0x4ef2a1, 0x52d1ff, 0xc77dff];
+  for (let i = 0; i < 6; i++) {
+    const barMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.068, 0.24, 0.02),
+      new THREE.MeshBasicMaterial({ color: eqColors[i] })
+    );
+    barMesh.position.set(-0.225 + i * 0.09, 0.86, 0.325);
+    jukebox.add(barMesh);
+    jbEqBars.push(barMesh);
+  }
+
+  const jbVinyl = new THREE.Group();
+  jbVinyl.position.set(0, 1.24, 0.325);
+  const vinylDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.15, 0.15, 0.012, 18),
+    new THREE.MeshStandardMaterial({ color: 0x141418, roughness: 0.25, metalness: 0.55 })
+  );
+  vinylDisc.rotation.x = Math.PI / 2;
+  jbVinyl.add(vinylDisc);
+  const vinylLabel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.055, 0.016, 14),
+    new THREE.MeshBasicMaterial({ color: 0xffc83b })
+  );
+  vinylLabel.rotation.x = Math.PI / 2;
+  jbVinyl.add(vinylLabel);
+  jukebox.add(jbVinyl);
+
+  // Jagged cracked/smashed dark interior overlay (hidden until someone smashes the jukebox!)
+  const jbSmashedFace = new THREE.Group();
+  const darkHole = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.66),
+    new THREE.MeshBasicMaterial({ color: 0x09090d })
+  );
+  darkHole.position.set(0, 1.04, 0.315);
+  jbSmashedFace.add(darkHole);
+  // Cracked glass teeth & dangling sparks
+  for (let c = 0; c < 6; c++) {
+    const shard = new THREE.Mesh(
+      new THREE.ConeGeometry(0.065, 0.22, 3),
+      new THREE.MeshStandardMaterial({ color: 0x8be2ff, roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.72 })
+    );
+    shard.position.set(-0.26 + c * 0.105, c % 2 === 0 ? 1.32 : 0.76, 0.328);
+    shard.rotation.z = c % 2 === 0 ? Math.PI + (c - 2.5) * 0.15 : (c - 2.5) * 0.15;
+    jbSmashedFace.add(shard);
+  }
+  jbSmashedFace.visible = false;
+  jukebox.add(jbSmashedFace);
+
+  const jbLight = new THREE.PointLight(0xff8c2e, 2.8, 5.2, 1.5);
+  jbLight.position.set(0, 1.2, 0.62);
   jukebox.add(jbLight);
   root.add(jukebox);
   colliders.push({ minX: -7.5, maxX: -6.4, minZ: -0.05, maxZ: 1.15 });
+
+  // Flying 45rpm vinyl records that explode out of the jukebox when smashed!
+  const flyingVinyls = [];
+  const vinylLabelPalette = [0xff4b5c, 0xffc83b, 0x4ef2a1, 0x52d1ff];
+  for (let v = 0; v < 4; v++) {
+    const vg = new THREE.Group();
+    const d = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 0.012, 16),
+      new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.22, metalness: 0.55 })
+    );
+    vg.add(d);
+    const lbl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.016, 12),
+      new THREE.MeshBasicMaterial({ color: vinylLabelPalette[v] })
+    );
+    vg.add(lbl);
+    vg.visible = false;
+    root.add(vg);
+    flyingVinyls.push({
+      mesh: vg,
+      vel: new THREE.Vector3(),
+      angVel: new THREE.Vector3(),
+      active: false,
+    });
+  }
+
+  let jukeboxSmashed = false;
+  let jukeboxSparkTimer = 0;
+  let onJukeboxSpark = null;
+
+  function smashJukebox() {
+    const firstSmash = !jukeboxSmashed;
+    jukeboxSmashed = true;
+    jukebox.position.set(-6.96, 0, 0.55);
+    jukebox.rotation.set(-0.08, Math.PI / 2 - 0.12, -0.14);
+    jbPanel.visible = false;
+    jbVinyl.visible = false;
+    jbEqBars.forEach((b) => {
+      b.visible = false;
+    });
+    jbSmashedFace.visible = true;
+    jbArchMat.emissiveIntensity = 0.25;
+    jbInnerArchMat.emissiveIntensity = 0.05;
+
+    // Launch flying 45rpm vinyl records across the tavern floor!
+    flyingVinyls.forEach((v, idx) => {
+      v.active = true;
+      v.mesh.visible = true;
+      v.mesh.position.set(-6.3, 1.15 + idx * 0.08, 0.4 + (idx - 1.5) * 0.18);
+      v.mesh.rotation.set(Math.random() * 2, Math.random() * 2, Math.random() * 2);
+      v.vel.set(3.8 + Math.random() * 4.5, 2.4 + Math.random() * 2.8, (Math.random() - 0.5) * 4.6);
+      v.angVel.set((Math.random() - 0.5) * 14, 10 + Math.random() * 10, (Math.random() - 0.5) * 12);
+    });
+    return firstSmash;
+  }
+
+  // Pulsing holographic floor beacon ring highlighting interactive takedown / throw zones!
+  const beaconMat = new THREE.MeshBasicMaterial({
+    color: 0xffcf4d,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const hotspotBeacon = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.64, 28), beaconMat);
+  hotspotBeacon.rotation.x = -Math.PI / 2;
+  hotspotBeacon.position.set(0, 0.025, 0);
+  hotspotBeacon.visible = false;
+  root.add(hotspotBeacon);
+
+  function setHotspotBeacon(pos, colorHex = 0xffcf4d) {
+    if (!pos) {
+      hotspotBeacon.visible = false;
+      return;
+    }
+    hotspotBeacon.visible = true;
+    hotspotBeacon.position.set(pos.x, 0.025, pos.z);
+    beaconMat.color.setHex(colorHex);
+  }
 
   // 12. SPINNING WOOD & BRASS CEILING FANS IN THE DINING ROOM
   const ceilingFans = [];
@@ -1313,8 +1489,62 @@ export function buildIceAndFuelBar(scene) {
     moteGeo.attributes.position.needsUpdate = true;
     moteMat.opacity = 0.52 * Math.max(0.15, lightLevel);
 
-    keyLight.intensity = 1.35 * lightLevel;
-    hemi.intensity = 0.85 * Math.max(0.18, lightLevel);
+    keyLight.intensity = 1.42 * lightLevel;
+    hemi.intensity = 0.9 * Math.max(0.18, lightLevel);
+    barNeonSpill.intensity = 3.4 * Math.max(0.35, lightLevel);
+
+    // Animate Jukebox equalizer & spinning vinyl (or erratic short-circuit flickering if SMASHED!)
+    if (!jukeboxSmashed) {
+      jbVinyl.rotation.z -= dt * 3.8;
+      jbEqBars.forEach((b, idx) => {
+        const lvl = 0.35 + Math.abs(Math.sin(elapsed * (6.2 + idx * 1.15) + idx * 0.9)) * 0.95;
+        b.scale.y = lvl;
+      });
+      jbLight.intensity = (2.6 + Math.sin(elapsed * 5.2) * 0.45) * lightLevel;
+      jbLight.color.setHex(0xff8c2e);
+    } else {
+      const glitch = Math.sin(elapsed * 37.0) * Math.sin(elapsed * 19.3) > 0.55;
+      jbLight.intensity = glitch ? 3.8 : 0.18;
+      jbLight.color.setHex(glitch ? 0x6ce5ff : 0xff5a22);
+      jbArchMat.emissiveIntensity = glitch ? 2.4 : 0.12;
+      jukeboxSparkTimer -= dt;
+      if (jukeboxSparkTimer <= 0) {
+        jukeboxSparkTimer = 0.85 + Math.random() * 1.3;
+        if (onJukeboxSpark) {
+          onJukeboxSpark(new THREE.Vector3(-6.45, 1.1 + Math.random() * 0.35, 0.55 + (Math.random() - 0.5) * 0.4));
+        }
+      }
+    }
+
+    // Physics for flying smashed 45rpm vinyl records!
+    for (const v of flyingVinyls) {
+      if (!v.active) continue;
+      v.vel.y -= 13.5 * dt;
+      v.mesh.position.addScaledVector(v.vel, dt);
+      v.mesh.rotation.x += v.angVel.x * dt;
+      v.mesh.rotation.y += v.angVel.y * dt;
+      v.mesh.rotation.z += v.angVel.z * dt;
+      if (v.mesh.position.y < 0.015) {
+        v.mesh.position.y = 0.015;
+        v.vel.y *= -0.3;
+        v.vel.x *= Math.pow(0.06, dt);
+        v.vel.z *= Math.pow(0.06, dt);
+        v.angVel.multiplyScalar(Math.pow(0.05, dt));
+        v.mesh.rotation.x = THREE.MathUtils.lerp(v.mesh.rotation.x, 0, Math.min(1, dt * 10));
+        v.mesh.rotation.z = THREE.MathUtils.lerp(v.mesh.rotation.z, 0, Math.min(1, dt * 10));
+        if (v.vel.lengthSq() < 0.015) {
+          v.active = false;
+        }
+      }
+    }
+
+    // Pulse interactive hotspot floor beacon ring
+    if (hotspotBeacon.visible) {
+      const s = 1.0 + Math.sin(elapsed * 6.5) * 0.14;
+      hotspotBeacon.scale.set(s, s, 1);
+      hotspotBeacon.rotation.z += dt * 1.6;
+      beaconMat.opacity = 0.55 + Math.sin(elapsed * 6.5) * 0.22;
+    }
 
     // Bob pickup pint slightly if visible
     if (pickupPint.visible) {
@@ -1550,6 +1780,24 @@ export function buildIceAndFuelBar(scene) {
     }
   }
 
+  /** Sweep along the varnished oak bar counter during a BAR SLIDE — shatters glasses & sends bottles flying sequentially! */
+  function sweepBarTopAtX(slideX, dirX = -1) {
+    let smashed = false;
+    for (const prop of knockableProps) {
+      if (prop.shattered || !prop.mesh.visible) continue;
+      if (prop.mesh.position.y > 0.9 && prop.mesh.position.z < -1.15 && Math.abs(prop.mesh.position.x - slideX) < 0.65) {
+        if (prop.isGlass) {
+          shatterProp(prop);
+          smashed = true;
+        } else {
+          applyImpulseToProp(prop, dirX * 0.7, 0.75, 6.2, true);
+          smashed = true;
+        }
+      }
+    }
+    return smashed;
+  }
+
   function resetProps() {
     for (const prop of knockableProps) {
       prop.knocked = false;
@@ -1566,6 +1814,24 @@ export function buildIceAndFuelBar(scene) {
     }
     pickupPint.visible = true;
     pickupBat.visible = true;
+
+    // Restore Jukebox to pristine glowing glory!
+    jukeboxSmashed = false;
+    jukebox.position.set(-6.88, 0, 0.55);
+    jukebox.rotation.set(0, Math.PI / 2, 0);
+    jbPanel.visible = true;
+    jbVinyl.visible = true;
+    jbEqBars.forEach((b) => {
+      b.visible = true;
+    });
+    jbSmashedFace.visible = false;
+    jbArchMat.emissiveIntensity = 2.2;
+    jbInnerArchMat.emissiveIntensity = 1.8;
+    flyingVinyls.forEach((v) => {
+      v.active = false;
+      v.mesh.visible = false;
+    });
+    hotspotBeacon.visible = false;
   }
 
   return {
@@ -1576,14 +1842,22 @@ export function buildIceAndFuelBar(scene) {
     pickupPint,
     pickupBat,
     surfboardGroup,
+    jukebox,
     update,
     knockPropsNear,
     hitPropsInArc,
     pushPropsWithMover,
+    sweepBarTopAtX,
+    smashJukebox,
+    isJukeboxSmashed: () => jukeboxSmashed,
+    setHotspotBeacon,
     findNearestBottle,
     takeBottle,
     setOnGlassShatter: (fn) => {
       onGlassShatter = fn;
+    },
+    setOnJukeboxSpark: (fn) => {
+      onJukeboxSpark = fn;
     },
     resetProps,
   };

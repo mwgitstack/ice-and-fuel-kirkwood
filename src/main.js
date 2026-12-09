@@ -33,11 +33,36 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 1.24;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0a0e);
-scene.fog = new THREE.FogExp2(0x140f12, 0.036);
+scene.fog = new THREE.FogExp2(0x130e11, 0.028);
+
+// Procedural Warm Tavern + Blue Neon PMREM Environment Map (0ms runtime cost, huge specular upgrade!)
+(() => {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x1c1412);
+  const addPanel = (color, x, y, z, w, h, ry = 0, rx = 0) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, 0);
+    envScene.add(m);
+  };
+  // Overhead warm amber pendant lights
+  addPanel(0xffc96b, -2, 6, -2, 10, 2.5, 0, Math.PI / 2);
+  addPanel(0xffb852, 3, 6, 1, 7, 2.2, 0, Math.PI / 2);
+  // Cool cyan Ice & Fuel neon glow behind the bar
+  addPanel(0x2ad4ff, -2, 2.5, -7, 6.5, 2.4, 0, 0);
+  // Warm crimson dining wall & jukebox orange glow
+  addPanel(0xa8282c, 7, 2.5, 0, 8, 4, -Math.PI / 2, 0);
+  addPanel(0xff8c2e, -7, 2, 1, 4, 3, Math.PI / 2, 0);
+  const envRT = pmrem.fromScene(envScene, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.72;
+  pmrem.dispose();
+})();
 
 function getTargetFov() {
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
@@ -98,11 +123,15 @@ document.getElementById('btn-done-leaderboard')?.addEventListener('click', () =>
   lbModal?.classList.add('hidden');
 });
 
-// Wire ambient glass shattering whenever beer bottles or pint glasses smash!
+// Wire ambient glass shattering & smashed jukebox electrical sparks!
 bar.setOnGlassShatter((pos, tintHex) => {
   sound.playGlassCrash();
   vfx.spawnGlassShards(pos, tintHex, 18);
   vfx.spawnBeerSpray(pos, 10);
+});
+bar.setOnJukeboxSpark((pos) => {
+  vfx.spawnElectricSparks(pos, 10);
+  if (Math.random() < 0.45) sound.playElectricZap();
 });
 
 // Unlock Web Audio cleanly on first user gesture (crucial for iOS Safari & Android Chrome!)
@@ -315,10 +344,12 @@ const game = {
   maxCombo: 0,
   takedownCount: 0,
   hitstop: 0,
+  slowMoTimer: 0,
   cameraShake: 0,
   camYawOffset: 0,
   grabbedEnemy: null,
   activeTakedown: null,
+  activeBarSlide: null,
   pintConsumed: false,
   batSwingsLeft: 0,
   batRespawnTimer: 0,
@@ -525,10 +556,12 @@ function startMatch() {
   game.maxCombo = 0;
   game.takedownCount = 0;
   game.hitstop = 0;
+  game.slowMoTimer = 0;
   game.cameraShake = 0;
   game.camYawOffset = 0;
   game.grabbedEnemy = null;
   game.activeTakedown = null;
+  game.activeBarSlide = null;
   game.pintConsumed = false;
   game.batSwingsLeft = 0;
   game.batRespawnTimer = 0;
@@ -561,6 +594,7 @@ function finishMatch(won) {
   game.celebrationTimer = 0;
   game.winnerChar = winner;
   game.activeTakedown = null;
+  game.activeBarSlide = null;
   game.grabbedEnemy = null;
 
   winner.state = 'chug';
@@ -688,18 +722,28 @@ function getNearestEnemy(maxDist = 99, onlyStanding = false, includeAllNpcs = fa
 }
 
 function findAvailableHotspot() {
-  if (game.phase !== 'fighting' || game.activeTakedown) return null;
+  if (game.phase !== 'fighting' || game.activeTakedown || game.activeBarSlide) return null;
 
   const targets = [...enemies, ...getAllSeatedBystanders().filter((r) => r.provoked && r.state !== 'seated')];
   for (const hs of bar.hotspots) {
-    const pDist = Math.hypot(player.position.x - hs.pos.x, player.position.z - hs.pos.z);
+    // Allow BAR SLIDE anywhere along the full 7-meter front of the oak bar counter!
+    const pDist =
+      hs.id === 'bar_counter'
+        ? Math.hypot(
+            Math.max(0, Math.max(-6.3 - player.position.x, player.position.x - 0.5)),
+            player.position.z - -1.1
+          )
+        : Math.hypot(player.position.x - hs.pos.x, player.position.z - hs.pos.z);
     if (pDist > hs.triggerRadius) continue;
 
     for (const en of targets) {
-      if (en.state === 'ko' || en.state === 'knockdown') continue;
-      const eDist = Math.hypot(en.position.x - hs.pos.x, en.position.z - hs.pos.z);
+      if (en.state === 'ko' || en.state === 'knockdown' || en.state === 'bar_slide') continue;
+      const eDist =
+        hs.id === 'bar_counter'
+          ? Math.hypot(Math.max(0, Math.max(-6.3 - en.position.x, en.position.x - 0.5)), en.position.z - -1.1)
+          : Math.hypot(en.position.x - hs.pos.x, en.position.z - hs.pos.z);
       const peDist = player.position.distanceTo(en.position);
-      if (eDist < hs.triggerRadius + 1.15 && peDist < 2.65) {
+      if (eDist < hs.triggerRadius + 1.2 && peDist < 2.75) {
         return { hotspot: hs, target: en };
       }
     }
@@ -762,16 +806,22 @@ function triggerShoveOrGrab() {
     return;
   }
 
-  const target = getNearestEnemy(2.2, true, true);
-  if (target && target !== bartender && target.isDazed) {
+  const target = getNearestEnemy(2.35, true, true);
+  const canGrabTarget =
+    target &&
+    target !== bartender &&
+    target.state !== 'bar_dance' &&
+    target.state !== 'bar_slide' &&
+    (target.isDazed || target.state === 'hit' || target.hp <= target.maxHp * 0.55);
+  if (canGrabTarget) {
     game.grabbedEnemy = target;
     player.state = 'grab';
-    player.stateTimer = 2.0;
+    player.stateTimer = 2.4;
     target.state = 'grabbed';
     target.velocity.set(0, 0, 0);
     sound.playWhoosh(true);
     triggerHaptic('shove');
-    hud.showDialogue(player.profile.name, `Get over here, ${target.profile.name}!`, 1.6);
+    hud.showDialogue(player.profile.name, `Get over here, ${target.profile.name}! Throw 'em at the bar or jukebox!`, 2.0);
     return;
   }
 
@@ -786,6 +836,112 @@ function triggerShoveOrGrab() {
   }
 }
 
+/** Launch an enemy sliding face-down ALL THE WAY down the 6-meter varnished oak bar counter! */
+function startBarSlide(target, preferredDirX = 0) {
+  if (!target || target === bartender || target.state === 'ko') return;
+  if (game.grabbedEnemy === target) game.grabbedEnemy = null;
+
+  const startX = THREE.MathUtils.clamp(target.position.x, -5.4, 0.35);
+  // Slide toward whichever end of the bar gives the longest, most dramatic glass-smashing slide!
+  let dirX = preferredDirX;
+  if (Math.abs(dirX) < 0.25) {
+    dirX = startX > -2.8 ? -1 : 1;
+  } else {
+    dirX = Math.sign(dirX);
+    // If already right against that end, flip so they get a full-length slide down the oak bar!
+    if (dirX < 0 && startX < -4.6) dirX = 1;
+    if (dirX > 0 && startX > -1.0) dirX = -1;
+  }
+
+  const endX = dirX < 0 ? -6.35 : 0.72;
+  const landingX = dirX < 0 ? -6.75 : 1.55;
+  const landingZ = dirX < 0 ? -0.55 : -1.25;
+
+  target.state = 'bar_slide';
+  target.isDazed = false;
+  target.daze = 0;
+  target.velocity.set(0, 0, 0);
+  target.facingAngle = dirX < 0 ? -Math.PI / 2 : Math.PI / 2;
+  target.targetFacing = target.facingAngle;
+
+  player.state = 'shove';
+  player.stateTimer = 0.42;
+
+  game.activeBarSlide = {
+    target,
+    startPos: target.position.clone(),
+    startX,
+    endX,
+    landingX,
+    landingZ,
+    dirX,
+    timer: 0,
+    hopDur: 0.22,
+    slideDur: 0.78,
+    fallDur: 0.34,
+    impactDone: false,
+  };
+
+  sound.playWoodSlam();
+  sound.playWhoosh(true);
+  sound.playCrowdOoh();
+  triggerHaptic('heavy');
+  game.cameraShake = 0.22;
+  game.hitstop = 0.05;
+  hud.showDialogue(player.profile.name, `SLIDE DOWN THE OAK BAR, ${target.profile.name}!!`, 2.4);
+  hud.spawnFloatingNumber(target.getHeadWorldPosition(), 'BAR SLIDE!!', camera, 'heavy');
+}
+
+/** Smash the Jukebox when an enemy is thrown, knocked, or takedown-slammed into it! */
+function triggerJukeboxSmash(en) {
+  if (!en || en.jukeboxSmashCooldown > 0) return;
+  en.jukeboxSmashCooldown = 1.8;
+
+  const firstSmash = bar.smashJukebox();
+  const jbPos = new THREE.Vector3(-6.35, 1.15, 0.55);
+
+  const dmg = firstSmash ? 45 : 30;
+  en.hp = Math.max(0, en.hp - dmg);
+  en.isDazed = false;
+  en.daze = 0;
+  en.state = 'knockdown';
+  en.stateTimer = 1.6;
+  en.velocity.set(5.2, 0, (Math.random() - 0.5) * 2.4);
+  en.triggerHitFlash();
+
+  game.hitstop = 0.1;
+  game.slowMoTimer = 0.26;
+  game.cameraShake = 0.42;
+  game.barTab += firstSmash ? 30 : 15;
+  game.takedownCount += 1;
+  registerComboHit(2);
+
+  sound.playJukeboxSmash();
+  sound.playCrowdOoh();
+  triggerHaptic('ko');
+  hud.flashHit(false);
+
+  vfx.spawnElectricSparks(jbPos, 26);
+  vfx.spawnGlassShards(jbPos, 0x52e0ff, 26);
+  vfx.spawnHitBurst(jbPos, 0xffa62b, 22, 6.2);
+  vfx.spawnDustPuff(new THREE.Vector3(-6.2, 0.2, 0.55), 14);
+  bar.knockPropsNear(jbPos, 2.6, 5.2);
+
+  hud.spawnFloatingNumber(
+    en.getHeadWorldPosition(),
+    firstSmash ? `JUKEBOX SMASHED!! -${dmg}` : `ELECTRIC ZAP! -${dmg}`,
+    camera,
+    'heavy'
+  );
+  if (firstSmash) {
+    hud.showDialogue(bartender.profile.name, "MY JUKEBOX!! THAT'S $500 ON YOUR TAB!!", 3.6);
+  } else {
+    hud.showDialogue(en.profile.name, 'BZZZT!! WATCH THE LIVE WIRES!!', 2.2);
+  }
+  cheerRegulars();
+  if (en.hp <= 0) handleEnemyKO(en);
+}
+
 function throwGrabbedEnemy() {
   const en = game.grabbedEnemy;
   if (!en) return;
@@ -794,12 +950,22 @@ function throwGrabbedEnemy() {
   const fx = Math.sin(player.facingAngle);
   const fz = Math.cos(player.facingAngle);
 
+  // If near the front of the oak bar counter and throwing toward/along it -> AUTO BAR SLIDE!!
+  const nearBarFront = player.position.x > -6.5 && player.position.x < 1.15 && player.position.z < 0.2;
+  if (nearBarFront && fz < 0.35) {
+    startBarSlide(en, fx);
+    return;
+  }
+
   en.state = 'knockdown';
   en.stateTimer = 1.55;
   en.isDazed = false;
   en.daze = 0;
-  en.velocity.set(fx * 11.5, 0, fz * 11.5);
-  en.hp = Math.max(0, en.hp - 32);
+  en.thrownByPlayer = true;
+  const mult = player.profile.damageMult || 1;
+  const throwDmg = Math.round(32 * mult);
+  en.velocity.set(fx * (12.8 * Math.min(1.25, mult)), 0, fz * (12.8 * Math.min(1.25, mult)));
+  en.hp = Math.max(0, en.hp - throwDmg);
   en.triggerHitFlash();
 
   player.state = 'shove';
@@ -812,7 +978,7 @@ function throwGrabbedEnemy() {
   game.hitstop = 0.055;
   game.barTab += 10;
 
-  hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'THROWN! -32', camera, 'heavy');
+  hud.spawnFloatingNumber(en.getHeadWorldPosition(), `THROWN! -${throwDmg}`, camera, 'heavy');
   vfx.spawnHitBurst(en.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffae3d, 16, 5.2);
   vfx.spawnDustPuff(en.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 10);
   cheerRegulars();
@@ -884,6 +1050,12 @@ function triggerInteractOrTakedown() {
     const { hotspot, target } = match;
     if (game.grabbedEnemy === target) game.grabbedEnemy = null;
 
+    // Dedicated Hollywood BAR SLIDE down the entire varnished oak bar counter!
+    if (hotspot.id === 'bar_counter') {
+      startBarSlide(target, Math.sin(player.facingAngle));
+      return;
+    }
+
     game.activeTakedown = {
       hotspot,
       target,
@@ -944,6 +1116,7 @@ function handleEnemyKO(en) {
   triggerHaptic('ko');
   vfx.spawnKoBurst(en.position.clone().add(new THREE.Vector3(0, 1.15, 0)));
   game.hitstop = 0.13;
+  game.slowMoTimer = 0.24;
   game.cameraShake = 0.38;
 
   // Dramatic movie-style KO knockback away from player!
@@ -1123,8 +1296,12 @@ function updateTakedown(dt) {
       vfx.spawnWoodSplinters(hotspot.pos, 18);
       vfx.spawnDustPuff(hotspot.pos.clone().setY(0.15), 12);
     } else if (hotspot.id === 'jukebox') {
-      sound.playRecordScratch();
-      vfx.spawnHitBurst(hotspot.pos, 0x52d1ff, 22, 6.0);
+      bar.smashJukebox();
+      sound.playJukeboxSmash();
+      vfx.spawnElectricSparks(hotspot.pos, 24);
+      vfx.spawnGlassShards(hotspot.pos, 0x52e0ff, 22);
+      game.slowMoTimer = 0.24;
+      hud.showDialogue(bartender.profile.name, "MY JUKEBOX!! THAT'S $500 ON YOUR TAB!!", 3.4);
     } else if (hotspot.id === 'surfboard') {
       sound.playBatCrack();
       vfx.spawnWoodSplinters(hotspot.pos, 16);
@@ -1156,6 +1333,82 @@ function updateTakedown(dt) {
   }
 }
 
+function updateBarSlide(dt) {
+  const bs = game.activeBarSlide;
+  if (!bs) return;
+
+  bs.timer += dt;
+  const { target } = bs;
+  const barTopY = 1.16;
+  const barTopZ = -1.84;
+
+  if (bs.timer < bs.hopDur) {
+    // Phase 1: Hoist victim up onto the glossy oak bar counter!
+    const t = bs.timer / bs.hopDur;
+    const smooth = t * t * (3 - 2 * t);
+    target.position.x = THREE.MathUtils.lerp(bs.startPos.x, bs.startX, smooth);
+    target.position.z = THREE.MathUtils.lerp(bs.startPos.z, barTopZ, smooth);
+    target.position.y = THREE.MathUtils.lerp(0, barTopY, smooth) + Math.sin(t * Math.PI) * 0.45;
+  } else if (bs.timer < bs.hopDur + bs.slideDur) {
+    // Phase 2: Shoot face-down ALL THE WAY across the 6-meter oak bar smashing every pint & bottle!
+    const t = (bs.timer - bs.hopDur) / bs.slideDur;
+    const ease = 1 - Math.pow(1 - t, 1.35);
+    target.position.x = THREE.MathUtils.lerp(bs.startX, bs.endX, ease);
+    target.position.y = barTopY;
+    target.position.z = barTopZ;
+
+    // Sequentially shatter every glass & coaster on the bar counter as they slide through it!
+    const smashed = bar.sweepBarTopAtX(target.position.x, bs.dirX);
+    if (smashed) {
+      game.cameraShake = Math.max(game.cameraShake, 0.16);
+      vfx.spawnWoodSplinters(target.position.clone().add(new THREE.Vector3(0, 0.15, 0.15)), 5);
+    }
+    if (Math.random() < dt * 18) {
+      vfx.spawnDustPuff(target.position.clone().add(new THREE.Vector3(0, 0.08, 0.15)), 1);
+    }
+  } else if (bs.timer < bs.hopDur + bs.slideDur + bs.fallDur) {
+    // Phase 3: Launch off the far end of the bar counter down to the wooden floor!
+    const t = (bs.timer - bs.hopDur - bs.slideDur) / bs.fallDur;
+    target.position.x = THREE.MathUtils.lerp(bs.endX, bs.landingX, t);
+    target.position.z = THREE.MathUtils.lerp(barTopZ, bs.landingZ, t);
+    target.position.y = THREE.MathUtils.lerp(barTopY, 0, t * t) + Math.sin(t * Math.PI) * 0.25;
+  } else {
+    // Final floor crash at the far end of the bar!
+    target.position.set(bs.landingX, 0, bs.landingZ);
+    resolveEnvironmentCollisions(target);
+
+    const dmg = 48;
+    target.hp = Math.max(0, target.hp - dmg);
+    target.triggerHitFlash();
+    game.hitstop = 0.08;
+    game.slowMoTimer = 0.2;
+    game.cameraShake = 0.34;
+    game.barTab += 25;
+    game.takedownCount += 1;
+    registerComboHit(2);
+
+    sound.playWoodSlam();
+    sound.playGlassCrash();
+    sound.playCrowdOoh();
+    triggerHaptic('heavy');
+    hud.flashHit(false);
+    vfx.spawnHitBurst(target.position.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xffc842, 22, 5.8);
+    vfx.spawnDustPuff(target.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 14);
+    bar.knockPropsNear(target.position, 2.4, 5.5);
+    hud.spawnFloatingNumber(target.getHeadWorldPosition(), `BAR SLIDE!! -${dmg}`, camera, 'heavy');
+    cheerRegulars();
+
+    game.activeBarSlide = null;
+    if (target.hp <= 0) {
+      handleEnemyKO(target);
+    } else {
+      target.state = 'knockdown';
+      target.stateTimer = 1.5;
+      target.velocity.set(bs.dirX * 3.5, 0, 2.4);
+    }
+  }
+}
+
 function updatePlayer(dt) {
   if (game.activeTakedown) return;
 
@@ -1184,7 +1437,14 @@ function updatePlayer(dt) {
       let hitCountThisSwing = 0;
 
       for (const en of allTargets) {
-        if (en.state === 'ko' || en.state === 'knockdown' || en.state === 'grabbed' || en.state === 'bar_dance') continue;
+        if (
+          en.state === 'ko' ||
+          en.state === 'knockdown' ||
+          en.state === 'grabbed' ||
+          en.state === 'bar_dance' ||
+          en.state === 'bar_slide'
+        )
+          continue;
         const dx = en.position.x - player.position.x;
         const dz = en.position.z - player.position.z;
         const dist = Math.hypot(dx, dz);
@@ -1441,7 +1701,8 @@ function updateEnemies(dt) {
   }
 
   enemies.forEach((en, idx) => {
-    if (en.state === 'ko' || en.state === 'grabbed') return;
+    if (en.jukeboxSmashCooldown > 0) en.jukeboxSmashCooldown -= dt;
+    if (en.state === 'ko' || en.state === 'grabbed' || en.state === 'bar_slide') return;
 
     if (en.isDazed) {
       en.dazeTimer -= dt;
@@ -1543,7 +1804,36 @@ function updateEnemies(dt) {
       en.velocity.z *= Math.pow(0.03, dt);
     }
     en.position.addScaledVector(en.velocity, dt);
+    const flySpeed = Math.hypot(en.velocity.x, en.velocity.z);
     bar.pushPropsWithMover(en.position, en.velocity, en.radius, en.state === 'knockdown');
+
+    // Throwing or blasting someone into the JUKEBOX smashes it wide open!
+    if (
+      (en.state === 'knockdown' || en.thrownByPlayer) &&
+      flySpeed > 3.6 &&
+      en.position.x < -5.82 &&
+      en.position.z > -0.25 &&
+      en.position.z < 1.38
+    ) {
+      en.thrownByPlayer = false;
+      triggerJukeboxSmash(en);
+    } else if (
+      en.thrownByPlayer &&
+      flySpeed > 4.2 &&
+      !game.activeBarSlide &&
+      en.position.x > -6.3 &&
+      en.position.x < 0.8 &&
+      en.position.z < -0.95
+    ) {
+      // Throwing someone straight into the oak bar counter launches them into a full BAR SLIDE!
+      en.thrownByPlayer = false;
+      startBarSlide(en, en.velocity.x);
+      return;
+    }
+
+    if (en.state !== 'knockdown') {
+      en.thrownByPlayer = false;
+    }
     resolveEnvironmentCollisions(en);
   });
 }
@@ -1642,7 +1932,15 @@ function updateCamera(dt, elapsed) {
   let desiredPos = new THREE.Vector3();
   let desiredLook = new THREE.Vector3();
 
-  if (game.activeTakedown) {
+  if (game.activeBarSlide) {
+    const tPos = game.activeBarSlide.target.position;
+    desiredPos.set(
+      THREE.MathUtils.clamp(tPos.x * 0.72, -5.4, 4.2),
+      2.25 + portraitPull * 0.15,
+      Math.min(4.6, 2.95 + portraitPull * 0.65)
+    );
+    desiredLook.set(tPos.x, 1.32, tPos.z);
+  } else if (game.activeTakedown) {
     const hs = game.activeTakedown.hotspot.pos;
     desiredPos.set(hs.x * 0.65, 2.05, Math.min(3.6, hs.z + 3.25 + portraitPull * 0.5));
     desiredLook.set(hs.x, 1.25, hs.z);
@@ -1701,6 +1999,7 @@ function updatePromptsAndHints() {
     hud.updateWorldPrompt(null);
     hud.setHint(null, null);
     touchControls.setContextAction(null);
+    bar.setHotspotBeacon(null);
     return;
   }
 
@@ -1709,33 +2008,63 @@ function updatePromptsAndHints() {
     hud.updateWorldPrompt(batPos, 'F', 'PICK UP BAT', camera);
     hud.setHint('Press F', 'Pick up the Louisville Slugger baseball bat!');
     touchControls.setContextAction('PICK UP BAT');
+    bar.setHotspotBeacon(bar.pickupBat.position, 0xffd54f);
     return;
   }
 
   const hsMatch = findAvailableHotspot();
   const nearBottle = !player.hasBat && !player.hasBottle ? bar.findNearestBottle(player.position, 2.0) : null;
   if (hsMatch) {
-    hud.updateWorldPrompt(hsMatch.hotspot.pos.clone().add(new THREE.Vector3(0, 0.3, 0)), 'F', hsMatch.hotspot.label, camera);
+    const labelPos =
+      hsMatch.hotspot.id === 'bar_counter'
+        ? new THREE.Vector3(THREE.MathUtils.clamp(player.position.x, -5.8, 0.2), 1.55, -1.3)
+        : hsMatch.hotspot.pos.clone().add(new THREE.Vector3(0, 0.3, 0));
+    hud.updateWorldPrompt(labelPos, 'F', hsMatch.hotspot.label, camera);
+    bar.setHotspotBeacon(new THREE.Vector3(labelPos.x, 0, labelPos.z), 0xffcf4d);
     mobileContextAction = hsMatch.hotspot.label;
+  } else if (game.grabbedEnemy) {
+    // Highlight Jukebox or Bar Counter while holding someone so the player can aim their throw!
+    const dJb = Math.hypot(player.position.x - -6.1, player.position.z - 0.55);
+    const dBar = Math.hypot(
+      Math.max(0, Math.max(-6.2 - player.position.x, player.position.x - 0.5)),
+      player.position.z - -1.1
+    );
+    if (dJb < dBar && dJb < 5.0) {
+      const jbPos = new THREE.Vector3(-6.1, 1.5, 0.55);
+      hud.updateWorldPrompt(jbPos, 'K', 'THROW INTO JUKEBOX!', camera);
+      bar.setHotspotBeacon(new THREE.Vector3(-6.1, 0, 0.55), 0x52e0ff);
+    } else if (dBar < 4.5) {
+      const barSpot = new THREE.Vector3(THREE.MathUtils.clamp(player.position.x, -5.6, 0.2), 1.55, -1.25);
+      hud.updateWorldPrompt(barSpot, 'K', 'THROW FOR BAR SLIDE!', camera);
+      bar.setHotspotBeacon(new THREE.Vector3(barSpot.x, 0, -1.1), 0xffb347);
+    } else {
+      hud.updateWorldPrompt(null);
+      bar.setHotspotBeacon(null);
+    }
   } else if (nearBottle) {
     hud.updateWorldPrompt(nearBottle.mesh.position.clone().add(new THREE.Vector3(0, 0.42, 0)), 'F', 'GRAB BOTTLE', camera);
+    bar.setHotspotBeacon(null);
     mobileContextAction = 'GRAB BOTTLE';
   } else if (bar.pickupBat.visible && !player.hasBat) {
     const batPos = bar.pickupBat.position.clone().add(new THREE.Vector3(0, 1.05, 0));
     hud.updateWorldPrompt(batPos, 'F', 'BASEBALL BAT', camera);
+    bar.setHotspotBeacon(null);
   } else {
     hud.updateWorldPrompt(null);
+    bar.setHotspotBeacon(null);
   }
 
   touchControls.setContextAction(mobileContextAction);
 
-  const dazedEnemy = enemies.find((e) => e.isDazed && e.state !== 'ko');
+  const grabbableEnemy = enemies.find(
+    (e) => e.state !== 'ko' && e.state !== 'bar_slide' && (e.isDazed || e.state === 'hit' || e.hp <= e.maxHp * 0.55)
+  );
   touchControls.setHasBat(player.hasBat);
   touchControls.setGrabbing(Boolean(game.grabbedEnemy));
-  touchControls.setDazedNearby(Boolean(dazedEnemy && player.position.distanceTo(dazedEnemy.position) < 2.4));
+  touchControls.setDazedNearby(Boolean(grabbableEnemy && player.position.distanceTo(grabbableEnemy.position) < 2.4));
 
   if (game.grabbedEnemy) {
-    hud.setHint('Right-click', `Throw ${game.grabbedEnemy.profile.name} across the bar!`);
+    hud.setHint('Right-click / K', `Throw ${game.grabbedEnemy.profile.name} at the BAR (Bar Slide) or JUKEBOX (Smash)!`);
   } else if (hsMatch) {
     hud.setHint('Press F', `Execute ${hsMatch.hotspot.label} takedown on ${hsMatch.target.profile.name}!`);
   } else if (player.hasBottle) {
@@ -1744,8 +2073,8 @@ function updatePromptsAndHints() {
     hud.setHint('Press F', 'Grab a beer bottle off the bar/table to smash!');
   } else if (player.hasBat) {
     hud.setHint('Left-click', `Baseball Bat equipped (${game.batSwingsLeft} swings left) — cleave multiple buddies!`);
-  } else if (dazedEnemy) {
-    hud.setHint('Right-click', `${dazedEnemy.profile.name} is dazed. Grab and throw him`);
+  } else if (grabbableEnemy) {
+    hud.setHint('Right-click / K', `Grab ${grabbableEnemy.profile.name} and hurl him down the bar or into the jukebox!`);
   } else {
     hud.setHint(null, null);
   }
@@ -1760,6 +2089,9 @@ function animate() {
   if (game.hitstop > 0) {
     game.hitstop -= rawDt;
     dt = rawDt * 0.08;
+  } else if (game.slowMoTimer > 0) {
+    game.slowMoTimer -= rawDt;
+    dt = rawDt * 0.34;
   }
 
   if (game.comboDecay > 0) {
@@ -1966,13 +2298,14 @@ function animate() {
   if (!rosterModal.isOpen()) {
     if (game.phase === 'intro' || game.phase === 'fighting') {
       updateTakedown(dt);
+      updateBarSlide(dt);
       updatePlayer(dt);
       updateEnemies(dt);
       updateAmbientNpcs(dt);
       separateCharacters([
         player,
-        ...enemies,
-        ...getAllSeatedBystanders().filter((r) => r.state !== 'seated' && r.state !== 'bar_dance'),
+        ...enemies.filter((e) => e.state !== 'bar_slide'),
+        ...getAllSeatedBystanders().filter((r) => r.state !== 'seated' && r.state !== 'bar_dance' && r.state !== 'bar_slide'),
       ]);
     }
   }

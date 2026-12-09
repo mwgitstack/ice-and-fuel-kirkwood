@@ -1453,6 +1453,23 @@ export class BarCharacter {
       rArmX = -0.52 + wipe * 0.15;
       rArmZ = -0.18 + Math.cos(elapsed * 3.2) * 0.1;
       rElbowX = -0.92;
+    } else if (this.state === 'bar_slide') {
+      // Classic Western/Road-House face-down slide shooting across the varnished oak bar counter!
+      const flail = Math.sin(elapsed * 22);
+      hipsY = 0.2;
+      hipsRotX = Math.PI / 2 - 0.08;
+      torsoRotX = -0.14;
+      headRotX = -0.35;
+      lArmX = -2.2 + flail * 0.25;
+      lArmZ = 0.45;
+      lElbowX = -0.3;
+      rArmX = -2.2 - flail * 0.25;
+      rArmZ = -0.45;
+      rElbowX = -0.3;
+      lLegX = 0.15 + flail * 0.22;
+      lKneeX = 0.25;
+      rLegX = 0.15 - flail * 0.22;
+      rKneeX = 0.25;
     } else if (this.state === 'ko' || this.state === 'knockdown') {
       hipsY = 0.22;
       hipsRotX = -Math.PI / 2 + 0.08;

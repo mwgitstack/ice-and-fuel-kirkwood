@@ -1012,4 +1012,57 @@ export class SoundEngine {
     }
     this.isMusicPlaying = false;
   }
+
+  /** Crisp high-voltage electrical short-circuit zap for the smashed jukebox! */
+  playElectricZap() {
+    this.ensure();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const out = this.sfxGain;
+
+    // Crackling sawtooth electrical arc
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1450, now);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.08);
+    osc.frequency.setValueAtTime(980, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1800, now);
+    bp.Q.value = 1.6;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+    osc.connect(bp).connect(g).connect(out);
+    osc.start(now);
+    osc.stop(now + 0.25);
+
+    // Crackle noise burst
+    const n = this._spawnNoise(0.18, now);
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2800, now);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.22, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    n.connect(hp).connect(ng).connect(out);
+  }
+
+  /** Dramatic jukebox smash: vinyl power-down groan + short-circuit zap + brief music dip! */
+  playJukeboxSmash() {
+    this.playRecordScratch();
+    this.playGlassCrash();
+    this.playElectricZap();
+    if (this.ctx && this.musicGain && !this.muted) {
+      const now = this.ctx.currentTime;
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(0.06, now);
+      this.musicGain.gain.setValueAtTime(0.06, now + 1.45);
+      this.musicGain.gain.linearRampToValueAtTime(0.72, now + 2.4);
+    }
+  }
 }
