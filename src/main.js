@@ -776,9 +776,16 @@ function finishMatch(won) {
   winner.hasBottle = false;
   winner.heldBottle.visible = false;
   winner.heldPint.visible = true;
+  winner.heldPint.position.set(0, -0.26, 0.06);
+  winner.heldPint.rotation.set(Math.PI / 2, 0, 0);
+  winner.heldPintBeer.visible = true;
   winner.heldPintBeer.scale.y = 1;
-  winner.heldPintBeer.position.y = 0.05;
-  winner.heldPintFoam.position.y = 0.145;
+  winner.heldPintBeer.position.y = 0.064;
+  winner.heldPintFoam.visible = true;
+  winner.heldPintFoam.scale.set(1, 1, 1);
+  winner.heldPintFoam.position.y = 0.152;
+  if (winner.heldPintStream) winner.heldPintStream.visible = false;
+  if (winner.foamMustache) winner.foamMustache.visible = false;
   winner.targetFacing = 0;
   winner.facingAngle = 0;
 
@@ -2247,15 +2254,16 @@ function updateCamera(dt, elapsed) {
   if ((game.phase === 'celebration' || game.phase === 'victory' || game.phase === 'defeat') && game.winnerChar) {
     const w = game.winnerChar;
     const head = w.getHeadWorldPosition();
-    const orbit = Math.sin(game.celebrationTimer * 0.75) * 0.42;
-    const zoomDist = (game.phase === 'celebration' ? 1.75 : 2.15) + (aspect < 0.85 ? 0.45 : 0);
+    // Cinematic 3/4 hero close-up sweeping from front-right (showing the tilted pint glass & draining beer!) to front-left!
+    const orbit = -0.36 + Math.sin(game.celebrationTimer * 0.62) * 0.48;
+    const zoomDist = (game.phase === 'celebration' ? 1.48 : 1.95) + (aspect < 0.85 ? 0.35 : 0);
     const targetCamPos = new THREE.Vector3(
       w.position.x + Math.sin(orbit) * zoomDist,
-      head.y - 0.18,
+      head.y - 0.12,
       w.position.z + Math.cos(orbit) * zoomDist
     );
-    camera.position.lerp(targetCamPos, Math.min(1, dt * 4.2));
-    camera.lookAt(w.position.x, head.y - 0.22, w.position.z);
+    camera.position.lerp(targetCamPos, Math.min(1, dt * 4.5));
+    camera.lookAt(w.position.x, head.y - 0.18, w.position.z + 0.06);
     return;
   }
 
@@ -2615,11 +2623,11 @@ function animate() {
     }
   } else if (game.phase === 'celebration') {
     game.celebrationTimer += rawDt;
-    if (game.celebrationTimer > 0.7 && game.celebrationTimer < 2.5 && Math.random() < rawDt * 8 && game.winnerChar) {
-      const mouthPos = game.winnerChar.getHeadWorldPosition().add(new THREE.Vector3(0, -0.25, 0.22));
-      vfx.spawnBeerSpray(mouthPos, 3);
+    if (game.celebrationTimer > 1.05 && game.celebrationTimer < 2.85 && Math.random() < rawDt * 9 && game.winnerChar) {
+      const mouthPos = game.winnerChar.getHeadWorldPosition().add(new THREE.Vector3(0.02, -0.22, 0.16));
+      vfx.spawnBeerSpray(mouthPos, 2);
     }
-    if (game.celebrationTimer >= 3.4) {
+    if (game.celebrationTimer >= 4.0) {
       game.phase = game.celebrationWon ? 'victory' : 'defeat';
       endScreen.classList.remove('hidden');
     }

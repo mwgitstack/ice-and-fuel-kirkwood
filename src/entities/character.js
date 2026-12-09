@@ -761,6 +761,16 @@ export class BarCharacter {
       this.dazeGroup.add(star);
       this.dazeStars.push({ mesh: star, angle: a });
     }
+    // Frothy white beer-foam mustache (revealed right after finishing the victory chug!)
+    this.foamMustache = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.011, 0.052, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfff9ec, roughness: 0.85 })
+    );
+    this.foamMustache.rotation.z = Math.PI / 2;
+    this.foamMustache.position.set(0, -0.056, 0.168);
+    this.foamMustache.visible = false;
+    this.headGroup.add(this.foamMustache);
+
     this.headGroup.add(this.dazeGroup);
 
     // Dizzy / hit flying sweat droplets around temples!
@@ -846,22 +856,87 @@ export class BarCharacter {
     this.leftArm = makeArm(-1);
     this.rightArm = makeArm(1);
 
-    // Optional pint glass prop held in right hand for seated cheering buddies & victory chug!
+    // Realistic heavy translucent 16oz pub pint glass (clear outer glass + draining golden beer + frothy foam + pour stream!)
     this.heldPint = new THREE.Group();
+
+    const pintGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.06,
+      metalness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const pintBaseMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe6f2f8,
+      roughness: 0.08,
+      metalness: 0.1,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.55,
+    });
+
+    // Clear outer tapered shaker pint shell (stays full size while beer drains inside!)
+    const glassShell = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.041, 0.21, 16, 1, true), pintGlassMat);
+    glassShell.position.y = 0.065;
+    this.heldPint.add(glassShell);
+
+    // Thick heavy glass pub base
+    const glassBase = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.039, 0.026, 16), pintBaseMat);
+    glassBase.position.y = -0.027;
+    this.heldPint.add(glassBase);
+
+    // Specular glass lip rim ring
+    const glassRim = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.004, 8, 20), pintBaseMat);
+    glassRim.rotation.x = Math.PI / 2;
+    glassRim.position.y = 0.17;
+    this.heldPint.add(glassRim);
+
+    // Inner glowing golden lager liquid (drains cleanly from bottom anchor!)
     const cup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.048, 0.036, 0.17, 10),
-      new THREE.MeshStandardMaterial({ color: 0xf4b63c, emissive: 0x5c3900, emissiveIntensity: 0.25, roughness: 0.15 })
+      new THREE.CylinderGeometry(0.049, 0.036, 0.162, 14),
+      new THREE.MeshStandardMaterial({
+        color: 0xf5b32e,
+        emissive: 0x704200,
+        emissiveIntensity: 0.32,
+        roughness: 0.14,
+        metalness: 0.05,
+      })
     );
-    cup.position.y = 0.05;
+    cup.position.y = 0.064;
     this.heldPint.add(cup);
     this.heldPintBeer = cup;
+
+    // Creamy white frothy beer head + bubbly foam collar riding on top of liquid!
     const foam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.048, 0.036, 10),
-      new THREE.MeshStandardMaterial({ color: 0xfff8e6, roughness: 0.8 })
+      new THREE.CylinderGeometry(0.052, 0.049, 0.034, 14),
+      new THREE.MeshStandardMaterial({ color: 0xfff8e8, roughness: 0.85 })
     );
-    foam.position.y = 0.145;
+    foam.position.y = 0.152;
     this.heldPint.add(foam);
     this.heldPintFoam = foam;
+
+    // Shimmering amber pour stream flowing out of the pint rim into the mouth during chug!
+    const pourStream = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.011, 0.018, 0.085, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0xf7be3e,
+        emissive: 0x7a4800,
+        emissiveIntensity: 0.35,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.88,
+      })
+    );
+    pourStream.position.set(0, 0.195, -0.025);
+    pourStream.rotation.x = -0.45;
+    pourStream.visible = false;
+    this.heldPint.add(pourStream);
+    this.heldPintStream = pourStream;
+
     this.heldPint.position.set(0, -0.26, 0.06);
     this.heldPint.rotation.x = Math.PI / 2;
     this.heldPint.visible = false;
@@ -1224,10 +1299,16 @@ export class BarCharacter {
     this.sweatGroup.visible = false;
 
     this.chugTimer = 0;
+    this.heldPint.position.set(0, -0.26, 0.06);
     this.heldPint.rotation.set(Math.PI / 2, 0, 0);
+    this.heldPintBeer.visible = true;
     this.heldPintBeer.scale.y = 1;
-    this.heldPintBeer.position.y = 0.05;
-    this.heldPintFoam.position.y = 0.145;
+    this.heldPintBeer.position.y = 0.064;
+    this.heldPintFoam.visible = true;
+    this.heldPintFoam.scale.set(1, 1, 1);
+    this.heldPintFoam.position.y = 0.152;
+    if (this.heldPintStream) this.heldPintStream.visible = false;
+    if (this.foamMustache) this.foamMustache.visible = false;
   }
 
   triggerHitFlash() {
@@ -1368,53 +1449,140 @@ export class BarCharacter {
       rLegX = -0.18 + Math.max(0, -Math.sin(beat)) * 0.36;
       rKneeX = 0.26 + Math.max(0, Math.sin(beat)) * 0.32;
     } else if (this.state === 'chug') {
-      // Triumphant close-up beer chug celebration!
+      // Realistic 5-phase close-up victory beer chug: Toast -> Rim-to-Lips -> Deep Gulp Drain -> Mouth Wipe -> Empty Glass Hoist!
       this.chugTimer += dt;
       const t = this.chugTimer;
-      if (t < 0.55) {
-        // Phase 1: Raise cold pint high in a toast!
+      const smooth = (x) => {
+        const c = Math.max(0, Math.min(1, x));
+        return c * c * (3 - 2 * c);
+      };
+
+      if (t < 0.65) {
+        // Phase 1: Raise full foaming pint forward in a confident toast ("CHEERS KIRKWOOD!")
+        const p = smooth(t / 0.45);
         hipsY = 0.92;
-        torsoRotX = -0.06;
-        headRotX = -0.1;
-        rArmX = -2.35;
-        rArmZ = -0.25;
-        rElbowX = -0.35;
-        lArmX = -0.4;
-        lArmZ = 0.45;
-        lElbowX = -0.9;
-        this.heldPint.rotation.set(Math.PI * 0.45, 0, 0);
-      } else if (t < 2.65) {
-        // Phase 2: Head tilted back, chugging straight from the pint with rhythmic gulps!
-        const chugFrac = (t - 0.55) / 2.1;
-        const gulp = Math.sin((t - 0.55) * 18.5);
-        hipsY = 0.92 + gulp * 0.012;
-        torsoRotX = -0.22 + gulp * 0.035;
-        headRotX = -0.58 + gulp * 0.06;
-        rArmX = -1.85;
-        rArmZ = 0.36; // Pull right hand right up to the mouth!
-        rElbowX = -1.45;
-        lArmX = -1.95 + gulp * 0.12; // Pump left fist in the air!
-        lArmZ = 0.48;
-        lElbowX = -0.45;
-        // Tilt pint higher & drain beer level visually as they chug!
-        this.heldPint.rotation.set(Math.PI * (0.72 + chugFrac * 0.35), 0, 0.25);
-        const remain = Math.max(0.08, 1 - chugFrac * 0.92);
+        torsoRotX = -0.04 * p;
+        torsoRotY = -0.08 * p;
+        headRotX = -0.06 * p;
+        headRotY = 0.06 * p;
+        rArmX = -1.32 * p - 0.65 * (1 - p);
+        rArmZ = -0.08;
+        rElbowX = -0.78 * p - 1.1 * (1 - p);
+        lArmX = -0.35;
+        lArmZ = 0.24;
+        lElbowX = -0.85;
+        this.heldPint.position.set(0, -0.26, 0.06);
+        this.heldPint.rotation.set(Math.PI * 0.56, 0, 0);
+        if (this.heldPintStream) this.heldPintStream.visible = false;
+        if (this.foamMustache) this.foamMustache.visible = false;
+      } else if (t < 1.05) {
+        // Phase 2: Smoothly bring right hand INWARD so pint glass rim presses directly against the lips!
+        const p = smooth((t - 0.65) / 0.4);
+        hipsY = 0.92;
+        torsoRotX = THREE.MathUtils.lerp(-0.04, -0.1, p);
+        torsoRotY = THREE.MathUtils.lerp(-0.08, -0.12, p);
+        headRotX = THREE.MathUtils.lerp(-0.06, -0.24, p);
+        headRotY = THREE.MathUtils.lerp(0.06, 0.1, p);
+        rArmX = THREE.MathUtils.lerp(-1.32, -1.06, p);
+        rArmZ = THREE.MathUtils.lerp(-0.08, -0.44, p); // Negative Z swings right arm INWARD to mouth!
+        rElbowX = THREE.MathUtils.lerp(-0.78, -1.78, p);
+        lArmX = THREE.MathUtils.lerp(-0.35, -1.15, p);
+        lArmZ = THREE.MathUtils.lerp(0.24, 0.38, p);
+        lElbowX = THREE.MathUtils.lerp(-0.85, -0.75, p);
+        this.heldPint.position.set(THREE.MathUtils.lerp(0, -0.045, p), -0.255, THREE.MathUtils.lerp(0.06, 0.085, p));
+        this.heldPint.rotation.set(THREE.MathUtils.lerp(Math.PI * 0.56, Math.PI * 0.72, p), 0, THREE.MathUtils.lerp(0, -0.18, p));
+        if (this.heldPintStream) this.heldPintStream.visible = false;
+      } else if (t < 2.9) {
+        // Phase 3: Deep realistic chug! Head tilts back skyward as pint tips up & golden beer visibly drains inside clear glass!
+        const chugFrac = smooth((t - 1.05) / 1.85);
+        // Realistic rhythmic swallow gulps (~3 gulps/sec) with distinct swallow pulse
+        const swallowWave = Math.sin((t - 1.05) * 16.5);
+        const gulp = Math.pow(Math.max(0, swallowWave), 2);
+
+        hipsY = 0.92 - chugFrac * 0.015 + gulp * 0.012;
+        torsoRotX = -0.12 - chugFrac * 0.16 + gulp * 0.025;
+        torsoRotY = -0.1;
+        headRotX = -0.28 - chugFrac * 0.52 + gulp * 0.085; // Tilts head back progressively to ~46°!
+        headRotY = 0.08;
+
+        // Right arm tracks the rising head & progressively tips the pint glass steeper toward upside-down!
+        rArmX = -1.08 - chugFrac * 0.44 + gulp * 0.04;
+        rArmZ = -0.44 - chugFrac * 0.05;
+        rElbowX = -1.76 + chugFrac * 0.24;
+
+        // Left fist pumps excitedly in rhythm with each gulp!
+        lArmX = -1.45 - Math.sin((t - 1.05) * 9.5) * 0.28;
+        lArmZ = 0.42;
+        lElbowX = -0.65;
+
+        // Tip clear pint glass progressively higher so the bottom points toward the ceiling at the end!
+        this.heldPint.position.set(-0.048, -0.255, 0.09);
+        this.heldPint.rotation.set(Math.PI * (0.74 + chugFrac * 0.44), 0, -0.2);
+
+        // Drain golden lager cleanly INSIDE the full-size transparent pint glass!
+        const remain = Math.max(0.02, 1 - chugFrac * 0.98);
+        this.heldPintBeer.visible = remain > 0.04;
         this.heldPintBeer.scale.y = remain;
-        this.heldPintBeer.position.y = -0.03 + remain * 0.08;
-        this.heldPintFoam.position.y = -0.03 + remain * 0.175;
+        this.heldPintBeer.position.y = -0.014 + remain * 0.081;
+        this.heldPintFoam.position.y = -0.008 + remain * 0.16;
+        this.heldPintFoam.scale.set(0.84 + remain * 0.16, Math.max(0.35, remain), 0.84 + remain * 0.16);
+
+        // Shimmering pour stream into the lips while liquid remains!
+        if (this.heldPintStream) {
+          this.heldPintStream.visible = remain > 0.08;
+          this.heldPintStream.scale.set(0.85 + gulp * 0.3, 1, 0.85 + gulp * 0.3);
+        }
+        if (this.foamMustache) {
+          this.foamMustache.visible = chugFrac > 0.45;
+        }
+      } else if (t < 3.45) {
+        // Phase 4: Satisfied "AHHHH!" — lower empty clear glass & wipe beer foam off mouth with left forearm!
+        const p = smooth((t - 2.9) / 0.55);
+        const wipe = Math.sin(p * Math.PI);
+        hipsY = 0.92;
+        torsoRotX = THREE.MathUtils.lerp(-0.26, -0.04, p);
+        torsoRotY = wipe * 0.16;
+        headRotX = THREE.MathUtils.lerp(-0.75, -0.08, p);
+        headRotY = -wipe * 0.22;
+
+        // Right arm lowers empty gleaming glass down to chest/side
+        rArmX = THREE.MathUtils.lerp(-1.5, -0.65, p);
+        rArmZ = THREE.MathUtils.lerp(-0.48, -0.2, p);
+        rElbowX = THREE.MathUtils.lerp(-1.52, -1.05, p);
+
+        // Left forearm sweeps cleanly across mouth to wipe the foam mustache!
+        lArmX = THREE.MathUtils.lerp(-1.45, -1.18, wipe);
+        lArmZ = THREE.MathUtils.lerp(0.42, 0.52, wipe);
+        lElbowX = THREE.MathUtils.lerp(-0.65, -1.68, wipe);
+
+        this.heldPint.position.set(0, -0.26, 0.06);
+        this.heldPint.rotation.set(THREE.MathUtils.lerp(Math.PI * 1.1, Math.PI * 0.5, p), 0, 0);
+        this.heldPintBeer.visible = false;
+        this.heldPintFoam.scale.set(0.82, 0.28, 0.82);
+        this.heldPintFoam.position.y = -0.008;
+        if (this.heldPintStream) this.heldPintStream.visible = false;
+        if (this.foamMustache) this.foamMustache.visible = p < 0.6;
       } else {
-        // Phase 3: Victory roar — double-fist celebration!
-        const pump = Math.sin((t - 2.65) * 8);
-        hipsY = 0.94 + Math.abs(pump) * 0.03;
+        // Phase 5: Triumphant Empty-Pint Sky Hoist & Victory Roar!
+        const pump = Math.sin((t - 3.45) * 7.5);
+        hipsY = 0.94 + Math.abs(pump) * 0.028;
         torsoRotX = -0.08;
-        headRotX = -0.15;
-        rArmX = -2.55 + pump * 0.22;
-        rArmZ = -0.48;
+        torsoRotY = 0;
+        headRotX = -0.14;
+        headRotY = 0;
+        rArmX = -2.48 + pump * 0.16;
+        rArmZ = -0.38;
         rElbowX = -0.25;
-        lArmX = -2.55 - pump * 0.22;
-        lArmZ = 0.48;
-        lElbowX = -0.25;
+        lArmX = -2.42 - pump * 0.18;
+        lArmZ = 0.44;
+        lElbowX = -0.28;
+        this.heldPint.position.set(0, -0.26, 0.06);
         this.heldPint.rotation.set(Math.PI * 0.5, 0, 0);
+        this.heldPintBeer.visible = false;
+        this.heldPintFoam.scale.set(0.82, 0.28, 0.82);
+        this.heldPintFoam.position.y = -0.008;
+        if (this.heldPintStream) this.heldPintStream.visible = false;
+        if (this.foamMustache) this.foamMustache.visible = false;
       }
     } else if (this.state === 'seated') {
       const breathe = Math.sin(elapsed * 2.1 + this.idlePhase);
