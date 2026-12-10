@@ -84,6 +84,7 @@ export class TouchControls {
 
     // Dynamic button states
     this.hasBat = false;
+    this.knockedDown = false;
     this.dazedNearby = false;
     this.isGrabbing = false;
     this.contextLabel = null;
@@ -128,10 +129,29 @@ export class TouchControls {
     const next = Boolean(hasBat);
     if (next === this.hasBat) return;
     this.hasBat = next;
+    this._refreshPunchButton();
+  }
 
-    this.btnPunch.classList.toggle('tc-has-bat', next);
-    this.punchIconEl.textContent = next ? '🏏' : '🥊';
-    this.punchLabelEl.textContent = next ? 'BAT' : 'PUNCH';
+  setKnockedDown(isKnockedDown) {
+    const next = Boolean(isKnockedDown);
+    if (next === this.knockedDown) return;
+    this.knockedDown = next;
+    this._refreshPunchButton();
+  }
+
+  _refreshPunchButton() {
+    this.btnPunch.classList.toggle('tc-get-up', this.knockedDown);
+    this.btnPunch.classList.toggle('tc-has-bat', !this.knockedDown && this.hasBat);
+    if (this.knockedDown) {
+      this.punchIconEl.textContent = '⬆️';
+      this.punchLabelEl.textContent = 'GET UP!';
+    } else if (this.hasBat) {
+      this.punchIconEl.textContent = '🏏';
+      this.punchLabelEl.textContent = 'BAT';
+    } else {
+      this.punchIconEl.textContent = '🥊';
+      this.punchLabelEl.textContent = 'PUNCH';
+    }
   }
 
   setDazedNearby(isDazed) {

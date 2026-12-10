@@ -420,6 +420,17 @@ assignRolesForPlayable('player');
 rosterModal.setSelectedPlayable('player');
 positionAmbientBuddies();
 
+// Pre-compile GPU shaders for all 3 arenas once at boot so switching to Level 2 or Level 3 NEVER stalls!
+try {
+  indoorBar.root.visible = true;
+  heliosDeck.root.visible = true;
+  frontStreet.root.visible = true;
+  renderer.compile(scene, camera);
+} catch {
+  // Ignore on software WebGL contexts that skip compile
+}
+switchArena(indoorBar, false);
+
 // Wire Title Screen Fighter Picker Strip
 document.querySelectorAll('#fighter-select-strip .fighter-chip').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -442,7 +453,13 @@ const game = {
   phase: 'title', // title | intro | blackout | fighting | celebration | victory | defeat
   level: 1,
   levelTransitioning: false,
+  levelTransition: null, // { targetLevel, stage: 'linger'|'fadeOut'|'hold'|'fadeIn', timer, eyebrow, title }
   levelIntroPauseTimer: 0,
+  level1KOs: 0,
+  level1Wave2Spawned: false,
+  defeatDelayTimer: 0,
+  victoryDelayTimer: 0,
+  bathroomDoorCloseTimer: 0,
   bossChar: null,
   timer: 240,
   introTimer: 0,
@@ -555,6 +572,15 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
+});
+
+function clearAllKeys() {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  isDraggingCam = false;
+}
+window.addEventListener('blur', clearAllKeys);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearAllKeys();
 });
 
 canvas.addEventListener('mousedown', (e) => {
@@ -744,8 +770,16 @@ function startMatch() {
   game.phase = 'intro';
   game.level = 1;
   game.levelTransitioning = false;
+  game.levelTransition = null;
   game.levelIntroPauseTimer = 2.6;
+  game.level1KOs = 0;
+  game.level1Wave2Spawned = false;
+  game.defeatDelayTimer = 0;
+  game.victoryDelayTimer = 0;
+  game.bathroomDoorCloseTimer = 0;
   game.bossChar = null;
+  hud.setTransitionCurtain(0);
+  touchControls.setKnockedDown(false);
   game.timer = 240;
   game.introTimer = 10.0;
   game.blackoutTimer = 0;
@@ -885,12 +919,21 @@ function startLevel2Helios() {
   if (game.phase !== 'fighting' || game.level >= 2) return;
   game.level = 2;
   game.levelTransitioning = false;
-  game.levelIntroPauseTimer = 2.9;
+  game.levelIntroPauseTimer = 2.25;
   game.activeTakedown = null;
   game.activeBarSlide = null;
   game.grabbedEnemy = null;
+  game.hitstop = 0;
+  game.slowMoTimer = 0;
+  game.bathroomTimer = 0;
+  game.bathroomExitTimer = 0;
+  game.bathroomBuffTimer = 0;
+  game.bathroomDoorCloseTimer = 0;
+  game.defeatDelayTimer = 0;
   game.policeChaos = false;
   policeOverlayEl?.classList.add('hidden');
+  thrownCan.active = false;
+  buschCanGroup.visible = false;
   skylar.reset();
   game.timer = Math.max(game.timer, 150);
 
@@ -908,16 +951,25 @@ function startLevel2Helios() {
   player.root.visible = true;
   player.hp = Math.min(player.maxHp, player.hp + healAmt);
   player.position.set(-0.9, 0, -1.65);
+  player.velocity.set(0, 0, 0);
   player.facingAngle = 0.2;
   player.targetFacing = 0.2;
   player.state = 'idle';
+  player.stateTimer = 0;
+  player.invulnTimer = 0.8;
   player.hasBat = false;
   player.heldBat.visible = false;
   player.hasBottle = false;
   player.heldBottle.visible = false;
   player.dartsLeft = 0;
   if (player.heldDart) player.heldDart.visible = false;
+  touchControls.setKnockedDown(false);
   resetFlyingDarts();
+  // Snap camera cleanly onto Helios Cantina while curtain is dark so there is zero jarring whip-pan!
+  const aspect2 = window.innerWidth / Math.max(1, window.innerHeight);
+  const portraitPull2 = aspect2 < 0.85 ? 1.45 : 0;
+  camera.position.set(-0.5, 2.55 + portraitPull2 * 0.25, 3.8 + portraitPull2);
+  camera.lookAt(-0.4, 1.22, -0.9);
   hud.spawnFloatingNumber(player.getHeadWorldPosition(), `+${healAmt} PATIO HEAL!`, camera, 'heal');
 
   // Pick 7 Kirkwood crew buddies (excluding player, bartender, cops, hidden specials & Boss Mulesy!) -> 8 TOTAL on deck!
@@ -974,7 +1026,7 @@ function startLevel2Helios() {
     'LEVEL 2 · BACK PATIO DECK',
     'HELIOS CANTINA',
     'RED DECK SHOWDOWN · 8 CREW OUTSIDE · +50 HP HEAL!',
-    2900,
+    3200,
     'level2'
   );
   hud.showDialogue(deckFighters[0].profile.name, "WELCOME TO HELIOS CANTINA! NOBODY LEAVES THE BACK DECK!", 3.6);
@@ -985,12 +1037,21 @@ function startLevel3StorefrontBoss() {
   if (game.phase !== 'fighting' || game.level >= 3) return;
   game.level = 3;
   game.levelTransitioning = false;
-  game.levelIntroPauseTimer = 3.0;
+  game.levelIntroPauseTimer = 2.25;
   game.activeTakedown = null;
   game.activeBarSlide = null;
   game.grabbedEnemy = null;
+  game.hitstop = 0;
+  game.slowMoTimer = 0;
+  game.bathroomTimer = 0;
+  game.bathroomExitTimer = 0;
+  game.bathroomBuffTimer = 0;
+  game.bathroomDoorCloseTimer = 0;
+  game.defeatDelayTimer = 0;
   game.policeChaos = false;
   policeOverlayEl?.classList.add('hidden');
+  thrownCan.active = false;
+  buschCanGroup.visible = false;
   skylar.reset();
   game.timer = Math.max(game.timer, 150);
 
@@ -1011,18 +1072,30 @@ function startLevel3StorefrontBoss() {
   player.root.visible = true;
   player.hp = Math.min(player.maxHp, player.hp + healAmt);
   player.position.set(1.6, 0, 0.75);
+  player.velocity.set(0, 0, 0);
   player.facingAngle = -Math.PI / 2;
   player.targetFacing = -Math.PI / 2;
   player.state = 'idle';
+  player.stateTimer = 0;
+  player.invulnTimer = 0.8;
   player.hasBat = false;
   player.heldBat.visible = false;
   player.hasBottle = false;
   player.heldBottle.visible = false;
+  player.dartsLeft = 0;
+  if (player.heldDart) player.heldDart.visible = false;
+  touchControls.setKnockedDown(false);
+  resetFlyingDarts();
+  // Snap camera smoothly onto the storefront showdown while curtain is dark!
+  const aspect3 = window.innerWidth / Math.max(1, window.innerHeight);
+  const portraitPull3 = aspect3 < 0.85 ? 1.45 : 0;
+  camera.position.set(0.3, 2.55 + portraitPull3 * 0.25, 5.4 + portraitPull3);
+  camera.lookAt(0, 1.22, -0.1);
   hud.spawnFloatingNumber(player.getHeadWorldPosition(), `+${healAmt} FINAL BOSS HEAL!`, camera, 'heal');
 
   // Step MULESY center-stage on the sidewalk in front of the glowing Kirkwood Ice & Fuel glass windows!
   boss.root.visible = true;
-  boss.maxHp = 440;
+  boss.maxHp = 340;
   boss.resetForMatch(-1.75, 0.25, Math.PI / 2);
   boss.profile.role = 'enemy';
   boss.profile.accent = 'orange';
@@ -1030,12 +1103,12 @@ function startLevel3StorefrontBoss() {
   boss.bossHitStreak = 0;
   boss.bossRageTriggered = false;
   boss.bossCountering = false;
-  boss.bossSpecialTimer = 3.8;
+  boss.bossSpecialTimer = 4.6;
   boss.bossCharging = false;
   boss.bossChargeWindup = 0;
   boss.bossChargeTimer = 0;
   boss.bossChargeDir = new THREE.Vector3(1, 0, 0);
-  boss.aiCooldown = 0.9;
+  boss.aiCooldown = 1.15;
   boss.heldPint.visible = false;
   boss.provoked = true;
 
@@ -1071,7 +1144,7 @@ function startLevel3StorefrontBoss() {
     'LEVEL 3 · FINAL BOSS',
     `LEVEL 3: ${boss.profile.name}`,
     'OUT FRONT ON 215 N. KIRKWOOD RD · +60 HP HEAL!',
-    3000,
+    3200,
     'boss'
   );
   hud.showDialogue(
@@ -1293,9 +1366,7 @@ function enterBathroomPitStop() {
   sound.playBathroomPowerUp();
   triggerHaptic('milestone');
   hud.showDialogue(player.profile.name, "Quick Ice & Fuel bathroom pit stop... BRB!! 🚽⚡", 2.0);
-  setTimeout(() => {
-    if (game.bathroomTimer > 0.4) indoorBar.setBathroomDoorOpen(false);
-  }, 350);
+  game.bathroomDoorCloseTimer = 0.35;
 }
 
 function getNearestEnemy(maxDist = 99, onlyStanding = false, includeAllNpcs = false) {
@@ -1366,17 +1437,42 @@ function registerComboHit(amount = 1) {
   }
 }
 
+/** Mash PUNCH (or DODGE) while knocked down to scramble back up on your feet fast! */
+function mashStandUpFromKnockdown() {
+  if (player.state !== 'knockdown' || player.hp <= 0) return false;
+  player.stateTimer = Math.max(0, player.stateTimer - 0.26);
+  player.velocity.multiplyScalar(0.5);
+  hud.pulseButton('punch');
+  sound.playButtonTap();
+  triggerHaptic('tap');
+  vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.14, 0)), 4);
+  if (player.stateTimer <= 0) {
+    player.state = 'idle';
+    player.invulnTimer = 0.95;
+    touchControls.setKnockedDown(false);
+    sound.playDodgeWhoosh();
+    hud.spawnFloatingNumber(player.getHeadWorldPosition(), 'QUICK GETUP!', camera, 'heal');
+  }
+  return true;
+}
+
 function triggerPunch() {
   if (
     game.levelIntroPauseTimer > 0 ||
+    game.levelTransition ||
     game.bathroomTimer > 0 ||
     game.bathroomExitTimer > 0 ||
     game.activeTakedown ||
-    player.state === 'hit' ||
-    player.state === 'knockdown' ||
     player.state === 'ko'
   )
     return;
+
+  // Tap Punch repeatedly while knocked down to pop straight back up!
+  if (player.state === 'knockdown') {
+    mashStandUpFromKnockdown();
+    return;
+  }
+  if (player.state === 'hit') return;
 
   if (game.grabbedEnemy) {
     throwGrabbedEnemy();
@@ -1443,6 +1539,7 @@ function triggerPunch() {
 function triggerShoveOrGrab() {
   if (
     game.levelIntroPauseTimer > 0 ||
+    game.levelTransition ||
     game.bathroomTimer > 0 ||
     game.bathroomExitTimer > 0 ||
     game.activeTakedown ||
@@ -1644,14 +1741,18 @@ function throwGrabbedEnemy() {
 function triggerDodge() {
   if (
     game.levelIntroPauseTimer > 0 ||
+    game.levelTransition ||
     game.bathroomTimer > 0 ||
     game.bathroomExitTimer > 0 ||
     game.activeTakedown ||
     game.grabbedEnemy ||
-    player.state === 'knockdown' ||
     player.state === 'ko'
   )
     return;
+  if (player.state === 'knockdown') {
+    mashStandUpFromKnockdown();
+    return;
+  }
   if (player.state === 'dodge') return;
 
   sound.playDodgeWhoosh();
@@ -1674,7 +1775,7 @@ function triggerDodge() {
 }
 
 function triggerInteractOrTakedown() {
-  if (game.levelIntroPauseTimer > 0 || game.bathroomTimer > 0 || game.bathroomExitTimer > 0) return;
+  if (game.levelIntroPauseTimer > 0 || game.levelTransition || game.bathroomTimer > 0 || game.bathroomExitTimer > 0) return;
 
   // 0. Level 1 Far-Right Bathroom Door (1-time Full Health Restore + 15s Power-Up!)
   if (canUseBathroom()) {
@@ -1841,26 +1942,69 @@ function handleEnemyKO(en) {
     hud.spawnFloatingNumber(player.getHeadWorldPosition(), '+20 KO RUSH!', camera, 'heal');
   }
 
+  if (game.level === 1) {
+    game.level1KOs += 1;
+  }
+
   hud.spawnFloatingNumber(headPos, 'KNOCKOUT!', camera, 'heavy');
   cheerRegulars();
 
   if (enemies.every((e) => e.state === 'ko')) {
-    if (game.level === 1 && !game.levelTransitioning) {
+    // In Level 1, if you only knocked out the opening 2 rivals, bring 2 fresh Kirkwood crew buddies off their stools
+    // so Level 1 feels like a real dive-bar brawl instead of cutting to Level 2 after 10 seconds!
+    if (game.level === 1 && !game.level1Wave2Spawned && game.level1KOs < 4) {
+      game.level1Wave2Spawned = true;
+      const priorityIds = ['enemy3', 'enemy4', 'enemy5', 'buddy9', 'buddy10', 'buddy5', 'enemy6', 'buddy3'];
+      const available = priorityIds
+        .map((id) => characters[id])
+        .filter((c) => c && c !== player && c !== mulesy && c.root.visible && c.state !== 'ko' && c.state !== 'bar_dance' && !enemies.includes(c));
+      const extras = barPatrons.filter(
+        (c) => c && c !== player && c !== mulesy && c.root.visible && c.state !== 'ko' && c.state !== 'bar_dance' && !enemies.includes(c) && !available.includes(c)
+      );
+      const wave2 = [...available, ...extras].slice(0, 2);
+      if (wave2.length > 0) {
+        wave2.forEach((p, idx) => {
+          if (p.state === 'seated') {
+            p.heldPint.visible = false;
+            bar.knockPropsNear(p.position, 1.2, 2.8);
+            p.position.z += p.position.z < -2.4 ? 0.95 : 0.7;
+          }
+          p.provoked = true;
+          p.state = 'idle';
+          p.aiCooldown = 1.15 + idx * 0.45;
+          enemies.push(p);
+        });
+        sound.playCrowdOoh();
+        hud.showToast(`🍻 ROUND 2! ${wave2.map((w) => w.profile.name).join(' & ')} STEPPED UP!`, 2600);
+        hud.showDialogue(wave2[0].profile.name, "WAIT A SECOND — WE'RE NOT DONE AT ICE & FUEL YET! ROUND 2!!", 3.2);
+        return;
+      }
+    }
+
+    if (game.level === 1 && !game.levelTransitioning && !game.levelTransition) {
       game.levelTransitioning = true;
       awardBonus('LEVEL 1 CLEARED', 75, player.getHeadWorldPosition(), '🍻');
-      setTimeout(() => {
-        if (game.phase === 'fighting') startLevel2Helios();
-      }, 1200);
-    } else if (game.level === 2 && !game.levelTransitioning) {
+      hud.showDialogue(bartender.profile.name, "TAKE IT OUT BACK TO HELIOS CANTINA, BOYS!!", 3.0);
+      game.levelTransition = {
+        targetLevel: 2,
+        stage: 'linger',
+        timer: 1.85,
+        eyebrow: 'LEVEL 1 CLEARED · ICE & FUEL BAR',
+        title: 'HEADING OUT BACK TO HELIOS CANTINA...',
+      };
+    } else if (game.level === 2 && !game.levelTransitioning && !game.levelTransition) {
       game.levelTransitioning = true;
       awardBonus('HELIOS CANTINA CLEARED', 125, player.getHeadWorldPosition(), '🌮');
-      setTimeout(() => {
-        if (game.phase === 'fighting') startLevel3StorefrontBoss();
-      }, 1200);
-    } else if (game.level >= 3) {
-      setTimeout(() => {
-        if (game.phase === 'fighting') finishMatch(true);
-      }, 1250);
+      hud.showDialogue(player.profile.name, "WHO'S LEFT?! STEPPING OUT FRONT ON KIRKWOOD RD!!", 3.0);
+      game.levelTransition = {
+        targetLevel: 3,
+        stage: 'linger',
+        timer: 1.85,
+        eyebrow: 'LEVEL 2 CLEARED · HELIOS CANTINA',
+        title: 'STEPPING OUT FRONT ON N. KIRKWOOD RD...',
+      };
+    } else if (game.level >= 3 && game.victoryDelayTimer <= 0) {
+      game.victoryDelayTimer = 1.45;
     }
   }
 }
@@ -2033,6 +2177,7 @@ function updateTakedown(dt) {
       const baseDir = to.clone().sub(from);
       for (let d = 0; d < 3; d++) {
         setTimeout(() => {
+          if (game.phase !== 'fighting' || game.level !== 1) return;
           launchFlyingDart(
             from.clone().add(new THREE.Vector3(0, (d - 1) * 0.1, (d - 1) * 0.12)),
             baseDir,
@@ -2045,7 +2190,7 @@ function updateTakedown(dt) {
       }
       target.daze = 100;
       target.isDazed = true;
-      target.dazeTimer = 5.0;
+      target.dazeTimer = target.isBoss ? 2.6 : 5.0;
       awardBonus('DART BARRAGE', 50, target.getHeadWorldPosition(), '🎯');
       hud.showDialogue(target.profile.name, 'OWW!! BULLSEYE RIGHT IN THE CHEST!! 🎯', 2.4);
     }
@@ -2153,24 +2298,39 @@ function updateBarSlide(dt) {
   }
 }
 
-function updatePlayer(dt) {
+function updatePlayer(dt, rawDt = dt) {
   if (game.activeTakedown) return;
+
+  // Defensive stuck-state recovery so player can never stall after an interrupted grab/takedown
+  if (player.state === 'takedown_atk' && !game.activeTakedown) {
+    player.state = 'idle';
+  }
+  if (player.state === 'grab' && !game.grabbedEnemy) {
+    player.state = 'idle';
+  }
 
   if (game.grabbedEnemy) {
     const en = game.grabbedEnemy;
-    const fx = Math.sin(player.facingAngle);
-    const fz = Math.cos(player.facingAngle);
-    en.position.set(player.position.x + fx * 0.72, 0, player.position.z + fz * 0.72);
-    en.facingAngle = player.facingAngle + Math.PI;
+    if (!en.root.visible || en.state === 'ko') {
+      game.grabbedEnemy = null;
+      if (player.state === 'grab') player.state = 'idle';
+    } else {
+      const fx = Math.sin(player.facingAngle);
+      const fz = Math.cos(player.facingAngle);
+      en.position.set(player.position.x + fx * 0.72, 0, player.position.z + fz * 0.72);
+      en.facingAngle = player.facingAngle + Math.PI;
 
-    player.stateTimer -= dt;
-    if (player.stateTimer <= 0) {
-      throwGrabbedEnemy();
+      player.stateTimer -= dt;
+      if (player.stateTimer <= 0) {
+        throwGrabbedEnemy();
+      }
     }
   }
 
   if (player.state === 'punch' || player.state === 'shove' || player.state === 'dodge' || player.state === 'hit' || player.state === 'knockdown') {
-    player.stateTimer -= dt;
+    // Tick knockdown/dodge recovery at full real-time so slow-mo never makes getting up feel sticky!
+    const timerStep = player.state === 'knockdown' || player.state === 'dodge' ? rawDt : dt;
+    player.stateTimer -= timerStep;
 
     if ((player.state === 'punch' || player.state === 'shove') && !player.attackHasHit && player.stateTimer < 0.2) {
       const fx = Math.sin(player.facingAngle);
@@ -2334,20 +2494,21 @@ function updatePlayer(dt) {
               const buffMult = game.bathroomBuffTimer > 0 ? 1.45 : 1.0;
               const dmg = Math.round((heavy ? 26 : 14) * (player.profile.damageMult || 1) * buffMult);
               en.hp = Math.max(0, en.hp - dmg);
-              const dazeScale = en.isBoss ? 0.35 : 1.0;
+              const dazeScale = en.isBoss ? 0.52 : 1.0;
               en.daze = Math.min(100, en.daze + Math.round((heavy ? 48 : 30) * dazeScale));
 
-              // FINAL BOSS MULESY HYPER-ARMOR HAYMAKER COUNTER! 2 hits and he shrugs through and fires a massive haymaker!
+              // FINAL BOSS MULESY HYPER-ARMOR HAYMAKER COUNTER! 3 hits (2 when enraged) -> readable 0.48s windup to dodge!
               let bossTriggeredCounter = false;
               if (en.isBoss && en.hp > 0 && !en.isDazed && !en.bossCharging && en.bossChargeWindup <= 0) {
                 en.bossHitStreak = (en.bossHitStreak || 0) + 1;
-                if (en.bossHitStreak >= 2) {
+                const counterThreshold = en.bossRageTriggered ? 2 : 3;
+                if (en.bossHitStreak >= counterThreshold) {
                   bossTriggeredCounter = true;
                   en.bossHitStreak = 0;
                   en.bossCountering = true;
                   en.state = 'punch';
                   en.comboStep = 3;
-                  en.stateTimer = 0.36; // Fast heavy haymaker counter — dodge right away!
+                  en.stateTimer = 0.48; // Readable glowing windup so player can dodge!
                   en.attackHasHit = false;
                   en.velocity.set(0, 0, 0);
                   en.targetFacing = Math.atan2(player.position.x - en.position.x, player.position.z - en.position.z);
@@ -2361,15 +2522,15 @@ function updatePlayer(dt) {
 
               if (!bossTriggeredCounter) {
                 en.state = heavy && !enemies.includes(en) ? 'knockdown' : 'hit';
-                en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : en.isBoss ? 0.18 : 0.5) : en.isBoss ? 0.14 : 0.34;
-                const kbScale = en.isBoss ? 0.35 : 1.0;
+                en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : en.isBoss ? 0.26 : 0.5) : en.isBoss ? 0.2 : 0.34;
+                const kbScale = en.isBoss ? 0.48 : 1.0;
                 en.velocity.set(fx * (heavy ? 6.5 : 3.2) * kbScale, 0, fz * (heavy ? 6.5 : 3.2) * kbScale);
               }
               en.triggerHitFlash();
 
               sound.playPunch(player.comboStep);
               triggerHaptic(heavy ? 'heavy' : 'light');
-              game.hitstop = heavy ? 0.06 : 0.025;
+              game.hitstop = heavy ? 0.055 : 0.024;
               game.cameraShake = heavy ? 0.18 : 0.08;
               hud.flashHit(false);
 
@@ -2390,7 +2551,7 @@ function updatePlayer(dt) {
 
             if (en.hp > 0 && en.daze >= 100 && !en.isDazed) {
               en.isDazed = true;
-              en.dazeTimer = en.isBoss ? 1.65 : 5.5; // Boss Mulesy shakes off stuns quickly!
+              en.dazeTimer = en.isBoss ? 2.6 : 5.5; // Boss shakes off stuns faster than regulars, but leaves a fair punish window!
               const dLines = en.profile.lines?.dazed || ["Whoa, easy...", "My head's spinnin'..."];
               hud.showDialogue(en.profile.name, pickRandomLine(dLines, 'Dizzy...'), 2.2);
             }
@@ -2435,8 +2596,9 @@ function updatePlayer(dt) {
       const wasKnockedDown = player.state === 'knockdown';
       player.state = 'idle';
       if (wasKnockedDown) {
-        // Brief wake-up invulnerability when scrambling back up off the sidewalk!
-        player.invulnTimer = 0.85;
+        // Generous wake-up invulnerability when scrambling back up off the floor!
+        player.invulnTimer = 0.95;
+        touchControls.setKnockedDown(false);
         vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.12, 0)), 6);
       }
     }
@@ -2480,6 +2642,13 @@ function updateEnemies(dt) {
 
   enemies.forEach((en, idx) => {
     if (en.jukeboxSmashCooldown > 0) en.jukeboxSmashCooldown -= dt;
+    // Defensive stuck-state guards so no enemy can ever freeze in grab/takedown/bar_slide!
+    if (en.state === 'grabbed' && game.grabbedEnemy !== en) en.state = 'idle';
+    if (en.state === 'takedown_vic' && (!game.activeTakedown || game.activeTakedown.target !== en)) en.state = 'idle';
+    if (en.state === 'bar_slide' && (!game.activeBarSlide || game.activeBarSlide.target !== en)) {
+      en.state = 'idle';
+      en.position.y = 0;
+    }
     if (en.state === 'ko' || en.state === 'grabbed' || en.state === 'bar_slide') return;
 
     // LEVEL 3 FINAL BOSS MULESY — RAGE PHASE (<50% HP) & BULL RUSH CHARGE!
@@ -2530,28 +2699,33 @@ function updateEnemies(dt) {
         resolveEnvironmentCollisions(en);
 
         const distP = en.position.distanceTo(player.position);
-        if (!en.bossChargeHit && distP < 1.25 && player.invulnTimer <= 0 && !game.activeTakedown) {
+        const playerVulnerable =
+          player.invulnTimer <= 0 &&
+          player.state !== 'knockdown' &&
+          player.state !== 'ko' &&
+          !game.activeTakedown;
+        if (!en.bossChargeHit && distP < 1.25 && playerVulnerable) {
           en.bossChargeHit = true;
-          const dmg = 22;
+          const dmg = 18;
           player.hp = Math.max(0, player.hp - dmg);
           player.state = 'knockdown';
-          player.stateTimer = 1.05;
+          player.stateTimer = 0.88;
+          touchControls.setKnockedDown(true);
           player.triggerHitFlash();
           game.combo = 0;
-          game.cameraShake = 0.32;
+          game.cameraShake = 0.28;
           hud.flashHit(true);
           sound.playPunch(3);
           triggerHaptic('ko');
-          player.velocity.set(en.bossChargeDir.x * 8.5, 0, en.bossChargeDir.z * 8.5);
+          player.velocity.set(en.bossChargeDir.x * 7.8, 0, en.bossChargeDir.z * 7.8);
           vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.15, 0)), 0xff4d4d, 16, 5.2);
           vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 10);
           hud.spawnFloatingNumber(player.getHeadWorldPosition(), `KNOCKED DOWN! -${dmg}`, camera, 'heavy');
           if (player.hp <= 0) {
             player.state = 'ko';
+            touchControls.setKnockedDown(false);
             sound.playKO();
-            setTimeout(() => {
-              if (game.phase === 'fighting') finishMatch(false);
-            }, 1300);
+            if (game.defeatDelayTimer <= 0) game.defeatDelayTimer = 1.3;
           }
         }
 
@@ -2591,7 +2765,7 @@ function updateEnemies(dt) {
         en.daze = 0;
       }
     } else {
-      en.daze = Math.max(0, en.daze - dt * (en.isBoss ? 14 : 5));
+      en.daze = Math.max(0, en.daze - dt * (en.isBoss ? 9 : 5));
     }
 
     if (en.aiCooldown > 0) en.aiCooldown -= dt;
@@ -2601,36 +2775,42 @@ function updateEnemies(dt) {
 
       if (en.state === 'punch' && !en.attackHasHit && en.stateTimer < 0.21) {
         const d = en.position.distanceTo(player.position);
-        const reach = en.isBoss ? 1.76 : 1.42;
-        if (d < reach && player.invulnTimer <= 0 && !game.activeTakedown) {
+        const reach = en.isBoss ? 1.68 : 1.42;
+        const canHitPlayer =
+          player.invulnTimer <= 0 &&
+          player.state !== 'knockdown' &&
+          player.state !== 'ko' &&
+          !game.activeTakedown;
+        if (d < reach && canHitPlayer) {
           en.attackHasHit = true;
-          const isBossHaymaker = en.isBoss && (en.bossCountering || en.comboStep === 3 || en.bossRageTriggered);
-          // Regular enemy punch: 11 DMG (~15 hits); Boss Mulesy throws crushing Haymakers (22-26 DMG + Knockdown)!
+          const isBossHaymaker = en.isBoss && (en.bossCountering || en.comboStep === 3);
+          // Regular enemy punch: 11 DMG (~15 hits); Boss Mulesy throws heavy knockdown Haymakers (17-20 DMG)!
           const dmg = en.isBoss
             ? isBossHaymaker
               ? en.bossRageTriggered
-                ? 26
-                : 22
-              : 16
+                ? 20
+                : 17
+              : 13
             : Math.round(11 * (en.profile.damageMult || 1));
-          const mult = en.isBoss ? (isBossHaymaker ? 1.65 : 1.3) : en.profile.damageMult || 1;
+          const mult = en.isBoss ? (isBossHaymaker ? 1.5 : 1.2) : en.profile.damageMult || 1;
           player.hp = Math.max(0, player.hp - dmg);
           if (isBossHaymaker) {
             player.state = 'knockdown';
-            player.stateTimer = 1.05;
+            player.stateTimer = 0.88;
+            touchControls.setKnockedDown(true);
           } else {
             player.state = 'hit';
-            player.stateTimer = 0.26;
+            player.stateTimer = 0.24;
           }
           player.triggerHitFlash();
           game.combo = 0;
-          game.cameraShake = isBossHaymaker ? 0.3 : 0.16 * Math.min(1.5, mult);
+          game.cameraShake = isBossHaymaker ? 0.26 : 0.16 * Math.min(1.5, mult);
           hud.flashHit(true);
           sound.playPunch(isBossHaymaker || mult > 1.2 ? 3 : 1);
           triggerHaptic(isBossHaymaker ? 'ko' : 'heavy');
 
           const push = player.position.clone().sub(en.position).setY(0).normalize();
-          player.velocity.addScaledVector(push, isBossHaymaker ? 7.8 : 4.5 * mult);
+          player.velocity.addScaledVector(push, isBossHaymaker ? 7.0 : 4.5 * mult);
           vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xff5a42, isBossHaymaker ? 18 : 10, 4.6);
           vfx.spawnSweatSplash(player.getHeadWorldPosition(), push, 8);
           if (isBossHaymaker) {
@@ -2652,12 +2832,11 @@ function updateEnemies(dt) {
 
           if (player.hp <= 0) {
             player.state = 'ko';
+            touchControls.setKnockedDown(false);
             sound.playKO();
             triggerHaptic('ko');
             vfx.spawnKoBurst(player.position.clone().add(new THREE.Vector3(0, 1.0, 0)));
-            setTimeout(() => {
-              if (game.phase === 'fighting') finishMatch(false);
-            }, 1300);
+            if (game.defeatDelayTimer <= 0) game.defeatDelayTimer = 1.3;
           }
         }
       }
@@ -2691,11 +2870,11 @@ function updateEnemies(dt) {
         en.velocity.multiplyScalar(Math.pow(0.01, dt));
         if (!en.aiCooldown || en.aiCooldown <= 0) {
           en.state = 'punch';
-          en.comboStep = en.isBoss && Math.random() < 0.85 ? 3 : Math.random() < 0.5 ? 1 : 2;
-          en.stateTimer = en.isBoss ? 0.42 : 0.5;
+          en.comboStep = en.isBoss && Math.random() < 0.6 ? 3 : Math.random() < 0.5 ? 1 : 2;
+          en.stateTimer = en.isBoss ? 0.48 : 0.5;
           en.attackHasHit = false;
           en.aiCooldown = en.isBoss
-            ? (en.bossRageTriggered ? 0.68 : 0.88) + Math.random() * 0.32
+            ? (en.bossRageTriggered ? 0.88 : 1.08) + Math.random() * 0.34
             : 1.75 + Math.random() * 0.85;
           sound.playWhoosh(en.isBoss);
 
@@ -2998,7 +3177,10 @@ function updatePromptsAndHints() {
   touchControls.setGrabbing(Boolean(game.grabbedEnemy));
   touchControls.setDazedNearby(Boolean(grabbableEnemy && player.position.distanceTo(grabbableEnemy.position) < 2.4));
 
-  if (game.grabbedEnemy) {
+  touchControls.setKnockedDown(player.state === 'knockdown');
+  if (player.state === 'knockdown') {
+    hud.setHint('TAP PUNCH / J', 'Tap PUNCH rapidly to jump back on your feet faster!');
+  } else if (game.grabbedEnemy) {
     hud.setHint('Right-click / K', `Throw ${game.grabbedEnemy.profile.name} at the BAR (Bar Slide) or JUKEBOX (Smash)!`);
   } else if (nearBathroom) {
     hud.setHint('Press F', '1-Time Restroom Pit Stop — restores FULL HP + 15s Power-Up Boost!');
@@ -3028,7 +3210,7 @@ function animate() {
 
   let dt = rawDt;
   if (game.hitstop > 0) {
-    game.hitstop -= rawDt;
+    game.hitstop = Math.min(0.085, game.hitstop) - rawDt;
     dt = rawDt * 0.08;
   } else if (game.slowMoTimer > 0) {
     game.slowMoTimer -= rawDt;
@@ -3038,6 +3220,74 @@ function animate() {
   if (game.comboDecay > 0) {
     game.comboDecay -= rawDt;
     if (game.comboDecay <= 0) game.combo = 0;
+  }
+
+  // Frame-driven smooth multi-stage level transitions (linger -> fadeOut -> hold & swap -> fadeIn!)
+  let isLevelTransitionFrozen = false;
+  if (game.levelTransition) {
+    const tr = game.levelTransition;
+    tr.timer -= rawDt;
+    if (tr.stage === 'linger') {
+      // Let KO & cheering breathe naturally for ~1.85s before fading out!
+      hud.setTransitionCurtain(0);
+      if (tr.timer <= 0) {
+        tr.stage = 'fadeOut';
+        tr.timer = 0.72;
+        tr.dur = 0.72;
+      }
+    } else if (tr.stage === 'fadeOut') {
+      isLevelTransitionFrozen = true;
+      const p = 1 - Math.max(0, tr.timer / tr.dur);
+      hud.setTransitionCurtain(p * p * (3 - 2 * p), tr.eyebrow, tr.title);
+      if (tr.timer <= 0) {
+        hud.setTransitionCurtain(1, tr.eyebrow, tr.title);
+        if (game.phase === 'fighting') {
+          if (tr.targetLevel === 2) startLevel2Helios();
+          else if (tr.targetLevel === 3) startLevel3StorefrontBoss();
+        }
+        tr.stage = 'hold';
+        tr.timer = 0.3;
+      }
+    } else if (tr.stage === 'hold') {
+      isLevelTransitionFrozen = true;
+      hud.setTransitionCurtain(1, tr.eyebrow, tr.title);
+      if (tr.timer <= 0) {
+        tr.stage = 'fadeIn';
+        tr.timer = 0.65;
+        tr.dur = 0.65;
+      }
+    } else if (tr.stage === 'fadeIn') {
+      isLevelTransitionFrozen = true;
+      const p = Math.max(0, tr.timer / tr.dur);
+      hud.setTransitionCurtain(p * p * (3 - 2 * p), tr.eyebrow, tr.title);
+      if (tr.timer <= 0) {
+        hud.setTransitionCurtain(0);
+        game.levelTransition = null;
+      }
+    }
+  }
+
+  // Frame-driven bathroom door close & end-of-match delays (zero stale setTimeouts!)
+  if (game.bathroomDoorCloseTimer > 0) {
+    game.bathroomDoorCloseTimer -= rawDt;
+    if (game.bathroomDoorCloseTimer <= 0) {
+      game.bathroomDoorCloseTimer = 0;
+      if (game.bathroomTimer > 0.35) indoorBar.setBathroomDoorOpen(false);
+    }
+  }
+  if (game.defeatDelayTimer > 0) {
+    game.defeatDelayTimer -= rawDt;
+    if (game.defeatDelayTimer <= 0) {
+      game.defeatDelayTimer = 0;
+      if (game.phase === 'fighting') finishMatch(false);
+    }
+  }
+  if (game.victoryDelayTimer > 0) {
+    game.victoryDelayTimer -= rawDt;
+    if (game.victoryDelayTimer <= 0) {
+      game.victoryDelayTimer = 0;
+      if (game.phase === 'fighting') finishMatch(true);
+    }
   }
 
   // Pause all action while a LEVEL splash OR the Bathroom Exit Fist-Pump Zoom is playing!
@@ -3054,7 +3304,7 @@ function animate() {
     }
   }
 
-  const isLevelIntroPaused = game.levelIntroPauseTimer > 0;
+  const isLevelIntroPaused = !isLevelTransitionFrozen && game.levelIntroPauseTimer > 0;
   if (isLevelIntroPaused) {
     game.levelIntroPauseTimer = Math.max(0, game.levelIntroPauseTimer - rawDt);
     if (game.levelIntroPauseTimer === 0 && game.level >= 2) {
@@ -3063,8 +3313,8 @@ function animate() {
     }
   }
 
-  if (isLevelIntroPaused || isBathroomExitFrozen) {
-    // Hold timers, AI, and events until splash banner or bathroom fist-pump zoom finishes!
+  if (isLevelTransitionFrozen || isLevelIntroPaused || isBathroomExitFrozen) {
+    // Hold timers, AI, and events until transition curtain, splash banner, or bathroom zoom finishes!
   } else if (game.phase === 'intro') {
     game.introTimer -= dt;
     if (game.introTimer <= 0) {
@@ -3272,10 +3522,9 @@ function animate() {
           hud.spawnFloatingNumber(player.getHeadWorldPosition(), `BUSCH LIGHT! -${dmg}`, camera, 'heavy');
           if (player.hp <= 0) {
             player.state = 'ko';
+            touchControls.setKnockedDown(false);
             sound.playKO();
-            setTimeout(() => {
-              if (game.phase === 'fighting') finishMatch(false);
-            }, 1200);
+            if (game.defeatDelayTimer <= 0) game.defeatDelayTimer = 1.2;
           }
         } else {
           sound.playBeerSpray();
@@ -3359,7 +3608,7 @@ function animate() {
             }
             if (en.hp > 0 && en.daze >= 100 && !en.isDazed) {
               en.isDazed = true;
-              en.dazeTimer = 5.5;
+              en.dazeTimer = en.isBoss ? 2.6 : 5.5;
             }
             if (en.hp <= 0) handleEnemyKO(en);
             break;
@@ -3402,12 +3651,12 @@ function animate() {
     game.celebrationTimer += rawDt;
   }
 
-  if (!rosterModal.isOpen() && !isLevelIntroPaused && !isBathroomExitFrozen) {
+  if (!rosterModal.isOpen() && !isLevelTransitionFrozen && !isLevelIntroPaused && !isBathroomExitFrozen) {
     if (game.phase === 'intro' || game.phase === 'fighting') {
       updateTakedown(dt);
       updateBarSlide(dt);
       if (game.bathroomTimer <= 0) {
-        updatePlayer(dt);
+        updatePlayer(dt, rawDt);
       }
       updateEnemies(dt);
       updateAmbientNpcs(dt);

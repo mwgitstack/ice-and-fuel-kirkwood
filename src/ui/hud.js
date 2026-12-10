@@ -53,6 +53,10 @@ export class HudController {
 
     this.hitFlashEl = document.getElementById('hit-flash');
     this.blackoutEl = document.getElementById('blackout-overlay');
+    this.transitionCurtainEl = document.getElementById('transition-curtain');
+    this.transitionEyebrowEl = document.getElementById('transition-eyebrow');
+    this.transitionTitleEl = document.getElementById('transition-title');
+    this._lastTransitionAlpha = -1;
 
     // Build 10 segmented HP ticks + 3 golden beer tokens
     this.hpSegs = [];
@@ -100,6 +104,7 @@ export class HudController {
       this.promptEl.classList.add('hidden');
       for (const np of this.nameplates.values()) {
         np.el.classList.add('hidden');
+        np.hidden = true;
       }
     }
   }
@@ -174,13 +179,23 @@ export class HudController {
           pill: el.querySelector('.nameplate-pill'),
           hpWrap: el.querySelector('.nameplate-hp'),
           hpFill: el.querySelector('.nameplate-hp-fill'),
+          lastClass: '',
+          lastText: '',
+          lastShowHp: false,
+          lastHpPct: -1,
+          lastX: -9999,
+          lastY: -9999,
+          hidden: false,
         };
         this.nameplates.set(ch.profile.id, entry);
       }
 
       const isActiveEnemy = activeEnemies.includes(ch);
       if (!ch.root.visible) {
-        entry.el.classList.add('hidden');
+        if (!entry.hidden) {
+          entry.el.classList.add('hidden');
+          entry.hidden = true;
+        }
         continue;
       }
       if (isCompactMobile) {
@@ -190,7 +205,10 @@ export class HudController {
           (isActiveEnemy && ch.state !== 'ko') ||
           (nearbyBystanderIds && nearbyBystanderIds.has(ch.profile.id));
         if (!keep) {
-          entry.el.classList.add('hidden');
+          if (!entry.hidden) {
+            entry.el.classList.add('hidden');
+            entry.hidden = true;
+          }
           continue;
         }
       }
@@ -202,13 +220,12 @@ export class HudController {
 
       const onScreen = p.visible && p.x > -60 && p.x < window.innerWidth + 60 && p.y > -40 && p.y < window.innerHeight + 40;
       if (!onScreen) {
-        entry.el.classList.add('hidden');
+        if (!entry.hidden) {
+          entry.el.classList.add('hidden');
+          entry.hidden = true;
+        }
         continue;
       }
-
-      entry.el.classList.remove('hidden');
-      entry.el.style.left = `${p.x}px`;
-      entry.el.style.top = `${p.y}px`;
 
       const roleClass =
         ch.profile.role === 'player'
@@ -219,13 +236,32 @@ export class HudController {
           ? `role-enemy ${ch.profile.accent === 'blue' ? 'accent-blue' : ''}`
           : 'role-regular';
 
-      entry.el.className = `world-nameplate ${roleClass} ${ch.state === 'ko' ? 'ko' : ''}`;
-      entry.pill.textContent =
+      const nextClass = `world-nameplate ${roleClass} ${ch.state === 'ko' ? 'ko' : ''}`;
+      if (entry.lastClass !== nextClass || entry.hidden) {
+        entry.el.className = nextClass;
+        entry.lastClass = nextClass;
+        entry.hidden = false;
+      }
+
+      const rx = Math.round(p.x * 2) * 0.5;
+      const ry = Math.round(p.y * 2) * 0.5;
+      if (rx !== entry.lastX || ry !== entry.lastY) {
+        entry.el.style.left = `${rx}px`;
+        entry.el.style.top = `${ry}px`;
+        entry.lastX = rx;
+        entry.lastY = ry;
+      }
+
+      const nextText =
         ch.state === 'ko'
           ? `${ch.profile.name} · KO`
           : ch.state === 'bar_dance'
             ? `💃 ${ch.profile.name}`
             : ch.profile.name;
+      if (entry.lastText !== nextText) {
+        entry.pill.textContent = nextText;
+        entry.lastText = nextText;
+      }
 
       // Show compact mini HP bar above active fighters or any NPC that has taken damage
       const showHp =
@@ -234,9 +270,16 @@ export class HudController {
         ch.state !== 'ko' &&
         (isActiveEnemy || ch.hp < ch.maxHp);
 
-      entry.hpWrap.classList.toggle('hidden', !showHp);
+      if (entry.lastShowHp !== showHp) {
+        entry.hpWrap.classList.toggle('hidden', !showHp);
+        entry.lastShowHp = showHp;
+      }
       if (showHp) {
-        entry.hpFill.style.width = `${Math.max(0, (ch.hp / ch.maxHp) * 100)}%`;
+        const hpPct = Math.round(Math.max(0, (ch.hp / ch.maxHp) * 100));
+        if (entry.lastHpPct !== hpPct) {
+          entry.hpFill.style.width = `${hpPct}%`;
+          entry.lastHpPct = hpPct;
+        }
       }
     }
   }
@@ -272,6 +315,22 @@ export class HudController {
 
   setBlackout(alpha) {
     this.blackoutEl.style.opacity = String(alpha);
+  }
+
+  setTransitionCurtain(alpha, eyebrow = null, title = null) {
+    if (!this.transitionCurtainEl) return;
+    const clamped = Math.max(0, Math.min(1, alpha));
+    if (eyebrow !== null && this.transitionEyebrowEl) {
+      this.transitionEyebrowEl.textContent = eyebrow;
+    }
+    if (title !== null && this.transitionTitleEl) {
+      this.transitionTitleEl.textContent = title;
+    }
+    const rounded = Math.round(clamped * 100) / 100;
+    if (this._lastTransitionAlpha !== rounded) {
+      this.transitionCurtainEl.style.opacity = String(rounded);
+      this._lastTransitionAlpha = rounded;
+    }
   }
 
   flashHit(isPlayerDamage = false) {
