@@ -183,8 +183,7 @@ const bartender = characters.bartender;
 const chud = characters.chud;
 const emily = characters.emily;
 const mulesy = characters.buddy8;
-const cop1 = characters.cop1;
-const cop2 = characters.cop2;
+const policeOfficers = ['cop1', 'cop2', 'cop3', 'cop4', 'cop5'].map((id) => characters[id]).filter(Boolean);
 const allCharactersList = Object.values(characters);
 
 // Reusable 3D Busch Light Can projectile that CHUD chucks at the player at 30s!
@@ -371,10 +370,10 @@ function positionAmbientBuddies() {
     emily.resetForMatch(1.15, -1.75, -Math.PI * 0.5);
     emily.root.visible = false;
   }
-  [cop1, cop2].forEach((cop, idx) => {
+  policeOfficers.forEach((cop, idx) => {
     if (cop && cop !== player) {
       cop.maxHp = cop.profile.maxHp || 95;
-      cop.resetForMatch(-6.6, 2.2 - idx * 0.85, 1.3);
+      cop.resetForMatch(-6.6, 2.3 - (idx % 3) * 0.65, 1.3);
       cop.root.visible = false;
     }
   });
@@ -481,6 +480,8 @@ const game = {
   chudEntered: false,
   policeChaos: false,
   policeSirenTimer: 0,
+  policeShakeTimer: 0,
+  copsSpawned: 0,
 };
 
 function awardBonus(label, pts, worldPos = null, icon = '⭐') {
@@ -774,6 +775,8 @@ function startMatch() {
   game.chudEntered = false;
   game.policeChaos = false;
   game.policeSirenTimer = 0;
+  game.policeShakeTimer = 0;
+  game.copsSpawned = 0;
 
   allCharactersList.forEach((c) => {
     c.isBoss = false;
@@ -803,7 +806,7 @@ function beginBlackoutToFight() {
   hud.showDialogue(bartender.profile.name, "LAST CALL, KIRKWOOD! SETTLE YOUR TAB!", 3.2);
 }
 
-/** 🚨 Hitting KORIE HARIS triggers COMPLETE POLICE RAID CHAOS inside Ice & Fuel! */
+/** 🚨 Every time you hit KORIE HARIS, 1 new Kirkwood PD cop bursts in (up to 5 cops), siren wails, and a brief 2.5s shake hits! */
 function triggerPoliceChaos() {
   if (game.level !== 1) return;
   if (game.phase === 'intro') {
@@ -814,44 +817,56 @@ function triggerPoliceChaos() {
 
   const firstTrigger = !game.policeChaos;
   game.policeChaos = true;
-  game.policeSirenTimer = 2.6;
+  game.policeSirenTimer = 2.8;
+  // Brief 2.5-second shake burst only — then settles so it's never disorienting!
+  game.policeShakeTimer = 2.5;
   indoorBar.setPoliceChaos(true);
   policeOverlayEl?.classList.remove('hidden');
 
   sound.playPoliceSiren();
-  sound.playRecordScratch();
+  if (firstTrigger) sound.playRecordScratch();
   sound.playCrowdOoh();
-  triggerHaptic('ko');
-  game.cameraShake = 0.45;
-  indoorBar.knockPropsNear(new THREE.Vector3(-2.5, 0, 0), 8.5, 3.2);
+  triggerHaptic('heavy');
+  game.cameraShake = 0.16;
 
-  if (firstTrigger) {
-    // Spawn 2 Kirkwood PD Officers rushing straight through the front door!
-    [cop1, cop2].forEach((cop, idx) => {
-      if (!cop || cop === player) return;
-      cop.root.visible = true;
-      cop.maxHp = cop.profile.maxHp || 95;
-      cop.resetForMatch(-6.2, 2.25 - idx * 0.9, 1.3);
-      cop.profile.role = 'enemy';
-      cop.profile.accent = idx === 0 ? 'blue' : 'orange';
-      cop.aiCooldown = 0.75 + idx * 0.35;
-      if (!enemies.includes(cop)) enemies.push(cop);
-      vfx.spawnHitBurst(cop.position.clone().add(new THREE.Vector3(0, 1.2, 0)), idx === 0 ? 0x2890ff : 0xff2838, 16, 4.8);
-    });
-
-    // Make patrons jump & panic in chaos!
-    barPatrons.forEach((p) => {
-      if (p.root.visible && p.state === 'seated') p.cheerTimer = 4.0;
-    });
-
-    hud.showLevelBanner(
-      '🚨 KIRKWOOD PD RESPONDING 🚨',
-      'POLICE RAID!!',
-      'YOU HIT KORIE HARIS — COMPLETE BAR CHAOS!!',
-      2600,
-      'boss'
+  // Spawn 1 new Kirkwood PD officer per Korie hit, capped at 5 total!
+  const nextCop = policeOfficers[game.copsSpawned];
+  if (nextCop && nextCop !== player) {
+    game.copsSpawned += 1;
+    const spawnZ = 2.25 - ((game.copsSpawned - 1) % 3) * 0.65;
+    nextCop.root.visible = true;
+    nextCop.maxHp = nextCop.profile.maxHp || 95;
+    nextCop.resetForMatch(-6.2, spawnZ, 1.3);
+    nextCop.profile.role = 'enemy';
+    nextCop.profile.accent = game.copsSpawned % 2 === 1 ? 'blue' : 'orange';
+    nextCop.aiCooldown = 0.75;
+    if (!enemies.includes(nextCop)) enemies.push(nextCop);
+    vfx.spawnHitBurst(
+      nextCop.position.clone().add(new THREE.Vector3(0, 1.2, 0)),
+      game.copsSpawned % 2 === 1 ? 0x2890ff : 0xff2838,
+      14,
+      4.5
     );
-    hud.showDialogue('KIRKWOOD PD', 'FREEZE!! NOBODY TOUCHES KORIE HARIS! EVERYBODY DOWN!!', 4.0);
+    hud.spawnFloatingNumber(nextCop.getHeadWorldPosition(), `🚨 COP #${game.copsSpawned}/5!`, camera, 'heavy');
+
+    if (firstTrigger) {
+      barPatrons.forEach((p) => {
+        if (p.root.visible && p.state === 'seated') p.cheerTimer = 3.0;
+      });
+      hud.showLevelBanner(
+        '🚨 KIRKWOOD PD RESPONDING 🚨',
+        'POLICE RAID!!',
+        'YOU HIT KORIE HARIS — COP #1 BURSTING IN!',
+        2200,
+        'boss'
+      );
+      hud.showDialogue(nextCop.profile.name, 'FREEZE!! NOBODY TOUCHES KORIE HARIS!!', 3.4);
+    } else {
+      const line = pickRandomLine(nextCop.profile.lines?.taunt, `BACKUP OFFICER #${game.copsSpawned} ON SCENE!!`);
+      hud.showDialogue(nextCop.profile.name, line, 2.8);
+    }
+  } else {
+    hud.showDialogue('CHIEF REYNOLDS', 'ALL 5 KIRKWOOD PD UNITS ARE ALREADY HERE — HANDS UP!!', 2.6);
   }
 }
 
@@ -1729,7 +1744,7 @@ function handleEnemyKO(en) {
     awardBonus('BRAD KO BONUS', 100, headPos, '🏈');
   } else if (en.profile.id === 'chud') {
     awardBonus('CHUD SLAYER', 100, headPos, '👴');
-  } else if (en.profile.id === 'cop1' || en.profile.id === 'cop2') {
+  } else if (en.profile.id && en.profile.id.startsWith('cop')) {
     awardBonus('ESCAPED KIRKWOOD PD', 100, headPos, '🚨');
   } else if (en.profile.id === 'buddy10') {
     awardBonus('LIL RO UPSET', 75, headPos, '💪');
@@ -2868,17 +2883,21 @@ function animate() {
     game.timer -= dt;
     game.fightElapsed += dt;
 
-    // Continuous chaotic tremor & periodic wailing siren during Level 1 POLICE RAID CHAOS!
+    // Keep police siren wailing while cops are active, but end gentle shake after 2.5s!
     if (game.policeChaos && game.level === 1) {
-      game.cameraShake = Math.max(game.cameraShake, 0.085);
+      if (game.policeShakeTimer > 0) {
+        game.policeShakeTimer = Math.max(0, game.policeShakeTimer - rawDt);
+        game.cameraShake = Math.max(game.cameraShake, 0.055);
+      }
       game.policeSirenTimer -= rawDt;
       if (game.policeSirenTimer <= 0) {
-        game.policeSirenTimer = 2.8;
+        game.policeSirenTimer = 2.9;
         sound.playPoliceSiren();
       }
-      const copsAlive = [cop1, cop2].some((c) => c && c.root.visible && c.state !== 'ko');
+      const copsAlive = policeOfficers.some((c) => c && c.root.visible && c.state !== 'ko');
       if (!copsAlive) {
         game.policeChaos = false;
+        game.policeShakeTimer = 0;
         indoorBar.setPoliceChaos(false);
         policeOverlayEl?.classList.add('hidden');
       }

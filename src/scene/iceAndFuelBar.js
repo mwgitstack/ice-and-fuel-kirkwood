@@ -1550,21 +1550,21 @@ export function buildIceAndFuelBar(scene) {
       f.light.intensity = f.baseIntensity * lightLevel;
     });
 
-    // Wild light flicker & sweeping Red/Blue police sirens during POLICE RAID CHAOS!
+    // Smooth sweeping Red/Blue police siren lights & gentle light flicker during POLICE RAID!
     let effectiveLight = lightLevel;
     if (policeChaosActive) {
-      const flicker = Math.sin(elapsed * 43.0) * Math.sin(elapsed * 29.0) > -0.15 ? 1.0 : 0.14;
+      const flicker = Math.sin(elapsed * 18.0) > -0.55 ? 0.95 : 0.62;
       effectiveLight = lightLevel * flicker;
-      const redPhase = Math.sin(elapsed * 14.0) > 0;
-      policeRedLight.intensity = redPhase ? 14.5 : 0.8;
-      policeBlueLight.intensity = redPhase ? 0.8 : 14.5;
-      policeRedLight.position.x = Math.cos(elapsed * 4.5) * 4.8;
-      policeBlueLight.position.x = -Math.cos(elapsed * 4.5) * 4.8;
+      const redPhase = Math.sin(elapsed * 7.5) > 0;
+      policeRedLight.intensity = redPhase ? 8.5 : 0.6;
+      policeBlueLight.intensity = redPhase ? 0.6 : 8.5;
+      policeRedLight.position.x = Math.cos(elapsed * 2.6) * 4.5;
+      policeBlueLight.position.x = -Math.cos(elapsed * 2.6) * 4.5;
     }
 
     pendantLights.forEach((p, idx) => {
       const pulse = 0.96 + Math.sin(elapsed * 2.5 + idx * 1.3) * 0.04;
-      const chaosDip = policeChaosActive && Math.sin(elapsed * (31 + idx * 7)) < -0.3 ? 0.08 : 1.0;
+      const chaosDip = policeChaosActive && Math.sin(elapsed * (13 + idx * 4)) < -0.75 ? 0.45 : 1.0;
       p.light.intensity = p.baseIntensity * effectiveLight * pulse * chaosDip;
       p.dome.material.emissiveIntensity = 1.55 * effectiveLight * chaosDip;
       if (p.hazeMat) {
