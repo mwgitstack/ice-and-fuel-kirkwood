@@ -36,18 +36,24 @@
     />
     <meta name="twitter:image" content="https://mwgitstack.github.io/ice-and-fuel-kirkwood/sega-cover-og.jpg" />
 
-    <script type="module" crossorigin src="./assets/index-YPAijWea.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CYiI_SPs.css">
+    <script type="module" crossorigin src="./assets/index-B1nlYfWu.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CKq440FT.css">
   </head>
   <body>
     <div id="app">
       <canvas id="game-canvas"></canvas>
 
-      <!-- Cinematic Vignette, Hit Flash & Police Raid Siren Overlay -->
+      <!-- Cinematic Vignette, Hit Flash, Police Raid & Smooth Level Transition Curtain -->
       <div id="vignette"></div>
       <div id="hit-flash"></div>
       <div id="police-overlay" class="police-overlay hidden"></div>
       <div id="blackout-overlay"></div>
+      <div id="transition-curtain" class="transition-curtain" aria-hidden="true">
+        <div class="transition-curtain-inner">
+          <div id="transition-eyebrow" class="transition-eyebrow">LEVEL 1 CLEARED</div>
+          <div id="transition-title" class="transition-title">HEADING OUT BACK TO HELIOS CANTINA...</div>
+        </div>
+      </div>
 
       <!-- World-Projected Floating Prompts & Speech Bubbles -->
       <div id="world-ui"></div>
