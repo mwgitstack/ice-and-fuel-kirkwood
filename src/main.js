@@ -1014,17 +1014,20 @@ function startLevel3StorefrontBoss() {
 
   // Step MULESY center-stage on the sidewalk in front of the glowing Kirkwood Ice & Fuel glass windows!
   boss.root.visible = true;
-  boss.maxHp = 260;
+  boss.maxHp = 360;
   boss.resetForMatch(-1.75, 0.25, Math.PI / 2);
   boss.profile.role = 'enemy';
   boss.profile.accent = 'orange';
   boss.isBoss = true;
-  boss.bossSpecialTimer = 4.6;
+  boss.bossHitStreak = 0;
+  boss.bossRageTriggered = false;
+  boss.bossCountering = false;
+  boss.bossSpecialTimer = 4.4;
   boss.bossCharging = false;
   boss.bossChargeWindup = 0;
   boss.bossChargeTimer = 0;
   boss.bossChargeDir = new THREE.Vector3(1, 0, 0);
-  boss.aiCooldown = 1.5;
+  boss.aiCooldown = 1.25;
   boss.heldPint.visible = false;
   boss.provoked = true;
 
@@ -2273,10 +2276,38 @@ function updatePlayer(dt) {
               const heavy = player.comboStep === 3;
               const dmg = Math.round((heavy ? 26 : 14) * (player.profile.damageMult || 1));
               en.hp = Math.max(0, en.hp - dmg);
-              en.daze = Math.min(100, en.daze + (heavy ? 48 : 30));
-              en.state = heavy && !enemies.includes(en) ? 'knockdown' : 'hit';
-              en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : 0.5) : 0.34;
-              en.velocity.set(fx * (heavy ? 6.5 : 3.2), 0, fz * (heavy ? 6.5 : 3.2));
+              const dazeScale = en.isBoss ? 0.55 : 1.0;
+              en.daze = Math.min(100, en.daze + Math.round((heavy ? 48 : 30) * dazeScale));
+
+              // FINAL BOSS MULESY COUNTERPUNCH ARMOR! Mash 2-3 hits and he shrugs it off & counter-hooks you!
+              let bossTriggeredCounter = false;
+              if (en.isBoss && en.hp > 0 && !en.isDazed && !en.bossCharging && en.bossChargeWindup <= 0) {
+                en.bossHitStreak = (en.bossHitStreak || 0) + 1;
+                const counterThreshold = en.bossRageTriggered ? 2 : 3;
+                if (en.bossHitStreak >= counterThreshold) {
+                  bossTriggeredCounter = true;
+                  en.bossHitStreak = 0;
+                  en.bossCountering = true;
+                  en.state = 'punch';
+                  en.comboStep = 3;
+                  en.stateTimer = 0.42; // Crisp counter windup so sharp players can still dodge!
+                  en.attackHasHit = false;
+                  en.velocity.set(0, 0, 0);
+                  en.targetFacing = Math.atan2(player.position.x - en.position.x, player.position.z - en.position.z);
+                  en.facingAngle = en.targetFacing;
+                  en.setWindupGlow(true, 'both');
+                  sound.playWhoosh(true);
+                  hud.spawnFloatingNumber(en.getHeadWorldPosition(), '⚠️ COUNTERPUNCH!', camera, 'heavy');
+                  hud.showDialogue(en.profile.name, "MY TURN!! WATCH THIS COUNTERPUNCH!!", 2.0);
+                }
+              }
+
+              if (!bossTriggeredCounter) {
+                en.state = heavy && !enemies.includes(en) ? 'knockdown' : 'hit';
+                en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : en.isBoss ? 0.32 : 0.5) : en.isBoss ? 0.24 : 0.34;
+                const kbScale = en.isBoss ? 0.48 : 1.0;
+                en.velocity.set(fx * (heavy ? 6.5 : 3.2) * kbScale, 0, fz * (heavy ? 6.5 : 3.2) * kbScale);
+              }
               en.triggerHitFlash();
 
               sound.playPunch(player.comboStep);
@@ -2344,7 +2375,13 @@ function updatePlayer(dt) {
     }
 
     if (player.stateTimer <= 0 && player.state !== 'ko') {
+      const wasKnockedDown = player.state === 'knockdown';
       player.state = 'idle';
+      if (wasKnockedDown) {
+        // Brief wake-up invulnerability when scrambling back up off the sidewalk!
+        player.invulnTimer = 0.85;
+        vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.12, 0)), 6);
+      }
     }
   } else {
     const move = getMoveInputVector();
@@ -2388,7 +2425,23 @@ function updateEnemies(dt) {
     if (en.jukeboxSmashCooldown > 0) en.jukeboxSmashCooldown -= dt;
     if (en.state === 'ko' || en.state === 'grabbed' || en.state === 'bar_slide') return;
 
-    // LEVEL 2 BOSS SPECIAL MOVE: MULESY BULL RUSH CHARGE!
+    // LEVEL 3 FINAL BOSS MULESY — RAGE PHASE (<50% HP) & BULL RUSH CHARGE!
+    if (en.isBoss && en.hp > 0 && !en.bossRageTriggered && en.hp <= en.maxHp * 0.5) {
+      en.bossRageTriggered = true;
+      en.bossHitStreak = 0;
+      en.isDazed = false;
+      en.daze = 0;
+      sound.playRecordScratch();
+      sound.playCrowdOoh();
+      triggerHaptic('ko');
+      game.cameraShake = 0.32;
+      vfx.spawnHitBurst(en.position.clone().add(new THREE.Vector3(0, 1.15, 0)), 0xff3b3b, 24, 6.2);
+      vfx.spawnDustPuff(en.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 14);
+      bar.knockPropsNear(en.position, 2.8, 5.5);
+      hud.spawnFloatingNumber(en.getHeadWorldPosition(), '🔥 MULESY ENRAGED!!', camera, 'heavy');
+      hud.showDialogue(en.profile.name, "NOW YOU MADE MULESY MAD!! NOBODY TAKES KIRKWOOD RD!!", 3.2);
+    }
+
     if (en.isBoss && !en.isDazed && en.state !== 'hit' && en.state !== 'knockdown') {
       if (en.bossChargeWindup > 0) {
         en.bossChargeWindup -= dt;
@@ -2422,10 +2475,10 @@ function updateEnemies(dt) {
         const distP = en.position.distanceTo(player.position);
         if (!en.bossChargeHit && distP < 1.25 && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.bossChargeHit = true;
-          const dmg = 14;
+          const dmg = 16;
           player.hp = Math.max(0, player.hp - dmg);
-          player.state = 'hit';
-          player.stateTimer = 0.35;
+          player.state = 'knockdown';
+          player.stateTimer = 1.05;
           player.triggerHitFlash();
           game.combo = 0;
           game.cameraShake = 0.32;
@@ -2434,7 +2487,8 @@ function updateEnemies(dt) {
           triggerHaptic('ko');
           player.velocity.set(en.bossChargeDir.x * 8.5, 0, en.bossChargeDir.z * 8.5);
           vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.15, 0)), 0xff4d4d, 16, 5.2);
-          hud.spawnFloatingNumber(player.getHeadWorldPosition(), `BULL RUSH! -${dmg}`, camera, 'heavy');
+          vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 10);
+          hud.spawnFloatingNumber(player.getHeadWorldPosition(), `KNOCKED DOWN! -${dmg}`, camera, 'heavy');
           if (player.hp <= 0) {
             player.state = 'ko';
             sound.playKO();
@@ -2490,25 +2544,42 @@ function updateEnemies(dt) {
 
       if (en.state === 'punch' && !en.attackHasHit && en.stateTimer < 0.21) {
         const d = en.position.distanceTo(player.position);
-        if (d < 1.42 && player.invulnTimer <= 0 && !game.activeTakedown) {
+        const reach = en.isBoss ? 1.62 : 1.42;
+        if (d < reach && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.attackHasHit = true;
-          const mult = (en.profile.damageMult || 1) * (en.isBoss ? 1.65 : 1);
+          const isBossHeavyKnockdown = en.isBoss && (en.bossCountering || en.comboStep === 3 || en.bossRageTriggered);
+          const mult = (en.profile.damageMult || 1) * (en.isBoss ? (isBossHeavyKnockdown ? 2.6 : 2.0) : 1);
           const dmg = Math.round(5 * mult);
           player.hp = Math.max(0, player.hp - dmg);
-          player.state = 'hit';
-          player.stateTimer = 0.26;
+          if (isBossHeavyKnockdown) {
+            player.state = 'knockdown';
+            player.stateTimer = 1.05;
+          } else {
+            player.state = 'hit';
+            player.stateTimer = 0.26;
+          }
           player.triggerHitFlash();
           game.combo = 0;
-          game.cameraShake = 0.16 * Math.min(1.5, mult);
+          game.cameraShake = isBossHeavyKnockdown ? 0.28 : 0.16 * Math.min(1.5, mult);
           hud.flashHit(true);
-          sound.playPunch(mult > 1.2 ? 3 : 1);
-          triggerHaptic('heavy');
+          sound.playPunch(isBossHeavyKnockdown || mult > 1.2 ? 3 : 1);
+          triggerHaptic(isBossHeavyKnockdown ? 'ko' : 'heavy');
 
           const push = player.position.clone().sub(en.position).setY(0).normalize();
-          player.velocity.addScaledVector(push, 4.5 * mult);
-          vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xff5a42, 10, 4.0);
+          player.velocity.addScaledVector(push, isBossHeavyKnockdown ? 7.2 : 4.5 * mult);
+          vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xff5a42, isBossHeavyKnockdown ? 16 : 10, 4.5);
           vfx.spawnSweatSplash(player.getHeadWorldPosition(), push, 8);
-          hud.spawnFloatingNumber(player.getHeadWorldPosition(), `-${dmg}`, camera, 'heavy');
+          if (isBossHeavyKnockdown) {
+            vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.14, 0)), 10);
+          }
+          hud.spawnFloatingNumber(
+            player.getHeadWorldPosition(),
+            en.bossCountering ? `COUNTER! -${dmg}` : isBossHeavyKnockdown ? `KNOCKED DOWN! -${dmg}` : `-${dmg}`,
+            camera,
+            'heavy'
+          );
+          en.bossCountering = false;
+          en.setWindupGlow(false, 'both');
 
           if (game.grabbedEnemy) {
             game.grabbedEnemy.state = 'idle';
@@ -2529,6 +2600,10 @@ function updateEnemies(dt) {
 
       if (en.stateTimer <= 0) {
         en.state = 'idle';
+        if (en.bossCountering) {
+          en.bossCountering = false;
+          en.setWindupGlow(false, 'both');
+        }
       }
     } else if (!en.isDazed) {
       const toP = player.position.clone().sub(en.position);
@@ -2537,8 +2612,8 @@ function updateEnemies(dt) {
       en.targetFacing = Math.atan2(toP.x, toP.z);
 
       const isPrimary = en === activeAttacker;
-      const desiredDist = isPrimary ? 1.15 : 2.6;
-      const speed = isPrimary ? 2.75 : 2.15;
+      const desiredDist = isPrimary ? (en.isBoss ? 1.32 : 1.15) : 2.6;
+      const speed = isPrimary ? (en.isBoss ? (en.bossRageTriggered ? 3.45 : 3.1) : 2.75) : 2.15;
 
       if (dist > desiredDist + 0.15) {
         toP.normalize();
@@ -2552,11 +2627,13 @@ function updateEnemies(dt) {
         en.velocity.multiplyScalar(Math.pow(0.01, dt));
         if (!en.aiCooldown || en.aiCooldown <= 0) {
           en.state = 'punch';
-          en.comboStep = Math.random() < 0.5 ? 1 : 2;
-          en.stateTimer = 0.5; // Slight crisp windup telegraph so mobile & desktop players can dodge!
+          en.comboStep = en.isBoss && Math.random() < 0.45 ? 3 : Math.random() < 0.5 ? 1 : 2;
+          en.stateTimer = en.isBoss ? 0.46 : 0.5;
           en.attackHasHit = false;
-          en.aiCooldown = 1.75 + Math.random() * 0.85;
-          sound.playWhoosh(false);
+          en.aiCooldown = en.isBoss
+            ? (en.bossRageTriggered ? 0.92 : 1.18) + Math.random() * 0.45
+            : 1.75 + Math.random() * 0.85;
+          sound.playWhoosh(en.isBoss);
 
           if (Math.random() < 0.25) {
             const tLines = en.profile.lines?.taunt || en.profile.lines?.cheer || ["Let's go!"];
