@@ -130,6 +130,7 @@ export class HudController {
     if (this.levelBannerTitle) this.levelBannerTitle.textContent = title;
     if (this.levelBannerSub) this.levelBannerSub.textContent = subtitle;
     this.levelBannerEl.classList.toggle('level-1', theme === 'level1');
+    this.levelBannerEl.classList.toggle('level-2', theme === 'level2');
     this.levelBannerEl.classList.add('hidden');
     void this.levelBannerEl.offsetWidth;
     this.levelBannerEl.classList.remove('hidden');
@@ -425,8 +426,9 @@ export class HudController {
     const s = sec % 60;
     this.timerEl.textContent = `${m}:${s < 10 ? '0' : ''}${s}`;
 
-    // Active Brawl Counter & Level 2 Boss Mode (#brawl-count)
-    const isBossLevel = (state.level || 1) >= 2;
+    // Active Brawl Counter & Level 3 Boss Mode (#brawl-count)
+    const lvl = state.level || 1;
+    const isBossLevel = lvl >= 3;
     if (this.topCenterEl) {
       this.topCenterEl.classList.toggle('boss-mode', isBossLevel);
     }
@@ -441,15 +443,18 @@ export class HudController {
       if (isBossLevel) {
         this.brawlCountEl.classList.remove('hidden', 'cleared');
         this.brawlCountEl.classList.add('intense');
-        this.brawlCountEl.textContent = activeCount > 0 ? 'LVL 2 · BOSS' : 'BOSS DEFEATED';
+        this.brawlCountEl.textContent = activeCount > 0 ? 'LVL 3 · BOSS' : 'BOSS DEFEATED';
       } else if (activeCount > 0) {
         this.brawlCountEl.classList.remove('hidden', 'cleared');
-        this.brawlCountEl.classList.toggle('intense', activeCount >= 3);
-        this.brawlCountEl.textContent = `LVL 1 · ${activeCount} FIGHTING`;
+        this.brawlCountEl.classList.toggle('intense', activeCount >= 3 || Boolean(state.policeChaos));
+        const lvlLabel = lvl === 2 ? 'HELIOS' : 'LVL 1';
+        this.brawlCountEl.textContent = state.policeChaos
+          ? `🚨 POLICE RAID · ${activeCount}`
+          : `${lvlLabel} · ${activeCount} FIGHTING`;
       } else if (enemiesList.length > 0) {
         this.brawlCountEl.classList.remove('hidden', 'intense');
         this.brawlCountEl.classList.add('cleared');
-        this.brawlCountEl.textContent = 'LVL 1 CLEARED';
+        this.brawlCountEl.textContent = `LVL ${lvl} CLEARED`;
       } else {
         this.brawlCountEl.classList.add('hidden');
       }

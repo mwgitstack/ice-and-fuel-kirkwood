@@ -1518,6 +1518,176 @@ export function createWallaQuarterZipTexture() {
   return finalizeTexture(c, 1, 1, true);
 }
 
+/** Kirkwood PD dark navy police officer uniform with shiny gold shield badge, pocket flaps & black tie! */
+export function createPoliceUniformTexture() {
+  const c = makeCanvas(512, 256);
+  const ctx = c.getContext('2d');
+
+  // Crisp dark navy Kirkwood PD uniform shirt
+  ctx.fillStyle = '#18243d';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle shoulder epaulets & uniform tailoring lines
+  ctx.fillStyle = '#10182b';
+  ctx.fillRect(0, 0, 512, 22);
+  ctx.fillRect(0, 232, 512, 24);
+
+  const drawFront = (cx) => {
+    ctx.save();
+    // Black uniform tie + silver tie bar down center front
+    ctx.fillStyle = '#0c0e14';
+    ctx.beginPath();
+    ctx.moveTo(cx - 12, 16);
+    ctx.lineTo(cx + 12, 16);
+    ctx.lineTo(cx + 16, 178);
+    ctx.lineTo(cx, 204);
+    ctx.lineTo(cx - 16, 178);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#d4dbe4';
+    ctx.fillRect(cx - 14, 118, 28, 5);
+
+    // Chest pockets
+    ctx.strokeStyle = '#2c3d63';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(cx - 84, 88, 52, 54);
+    ctx.strokeRect(cx + 32, 88, 52, 54);
+
+    // Shiny gold Kirkwood PD badge on left chest!
+    const bx = cx + 58;
+    const by = 66;
+    ctx.fillStyle = '#ffd24c';
+    ctx.strokeStyle = '#9c6e14';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(bx - 16, by - 14);
+    ctx.lineTo(bx + 16, by - 14);
+    ctx.lineTo(bx + 14, by + 6);
+    ctx.lineTo(bx, by + 18);
+    ctx.lineTo(bx - 14, by + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Brass nametag on right chest
+    ctx.fillStyle = '#ffd24c';
+    ctx.fillRect(cx - 76, 72, 36, 10);
+    ctx.restore();
+  };
+
+  drawFront(0);
+  drawFront(512);
+
+  // Back bold gold "KIRKWOOD PD" lettering (u=0.5 -> x=256)
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd24c';
+  ctx.font = '900 22px Impact, sans-serif';
+  ctx.fillText('KIRKWOOD', 256, 98);
+  ctx.font = '900 32px Impact, sans-serif';
+  ctx.fillText('POLICE', 256, 134);
+
+  return finalizeTexture(c, 1, 1, true);
+}
+
+/** Weathered red-painted wood deck planks for Helios Cantina back patio! */
+export function createRedDeckTexture() {
+  const c = makeCanvas(512, 512);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7a2520';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const plankH = 32;
+  for (let row = 0; row < 16; row++) {
+    const y = row * plankH;
+    const shade = (row % 3 === 0 ? 10 : row % 3 === 1 ? -8 : 3);
+    ctx.fillStyle = `rgb(${128 + shade}, ${40 + Math.round(shade * 0.4)}, ${34 + Math.round(shade * 0.3)})`;
+    ctx.fillRect(0, y + 1, 512, plankH - 2);
+
+    // Subtle wood grain streaks
+    ctx.strokeStyle = 'rgba(42, 10, 8, 0.24)';
+    ctx.lineWidth = 1.5;
+    for (let g = 0; g < 4; g++) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 6 + g * 7);
+      ctx.lineTo(512, y + 6 + g * 7 + (g % 2 === 0 ? 2 : -2));
+      ctx.stroke();
+    }
+
+    // Dark plank gap
+    ctx.fillStyle = '#2e0d0a';
+    ctx.fillRect(0, y, 512, 2);
+
+    // Staggered deck nail heads
+    const seamX = ((row * 137) % 440) + 36;
+    ctx.fillStyle = '#3a1410';
+    ctx.fillRect(seamX, y, 2, plankH);
+  }
+  return finalizeTexture(c, 4, 3, true);
+}
+
+/** Authentic St. Louis red/brown weathered brick wall texture for Helios Cantina & Kirkwood storefront! */
+export function createRedBrickWallTexture(tint = 'red') {
+  const c = makeCanvas(512, 512);
+  const ctx = c.getContext('2d');
+  // Mortar base
+  ctx.fillStyle = '#8b8175';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const bw = 64;
+  const bh = 28;
+  const palette =
+    tint === 'red'
+      ? ['#8e3226', '#7b2920', '#9c3c2e', '#6f261e', '#863529']
+      : ['#7d3d2b', '#6d3324', '#8b4733', '#5f2d21', '#783b2a'];
+
+  for (let row = 0; row < 19; row++) {
+    const offset = (row % 2) * (bw / 2);
+    for (let col = -1; col < 9; col++) {
+      const x = col * bw + offset;
+      const y = row * bh;
+      ctx.fillStyle = palette[(row * 5 + col * 3 + 20) % palette.length];
+      ctx.fillRect(x + 3, y + 3, bw - 5, bh - 5);
+      // Subtle top highlight / bottom grime
+      ctx.fillStyle = 'rgba(255, 220, 195, 0.08)';
+      ctx.fillRect(x + 3, y + 3, bw - 5, 4);
+      ctx.fillStyle = 'rgba(18, 8, 6, 0.16)';
+      ctx.fillRect(x + 3, y + bh - 6, bw - 5, 4);
+    }
+  }
+  return finalizeTexture(c, 3, 2, true);
+}
+
+/** Concrete downtown Kirkwood sidewalk tiles with subtle weathered grain! */
+export function createSidewalkTexture() {
+  const c = makeCanvas(512, 512);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#8c8a84';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle concrete aggregate speckle
+  for (let i = 0; i < 1400; i++) {
+    const x = (i * 73 + (i % 13) * 29) % 512;
+    const y = (i * 113 + (i % 17) * 19) % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(30,28,25,0.08)';
+    ctx.fillRect(x, y, 3, 3);
+  }
+
+  // Sidewalk expansion joints
+  ctx.strokeStyle = 'rgba(42, 40, 36, 0.55)';
+  ctx.lineWidth = 4;
+  for (let i = 0; i <= 512; i += 128) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(512, i);
+    ctx.stroke();
+  }
+  return finalizeTexture(c, 5, 2, true);
+}
+
 /** Crisp icy-blue & silver "BUSCH LIGHT" beer can label for Chud's thrown can! */
 export function createBuschLightCanTexture() {
   const c = makeCanvas(256, 256);

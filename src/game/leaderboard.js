@@ -228,7 +228,7 @@ export function renderLeaderboardRows(containerEl, scores, isGlobal, highlightTs
       const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
       const initials = sanitizeInitials(s.initials || s.fighter || 'PLY');
       const pts = s.score ?? s.barTab ?? 0;
-      const lvlTag = s.won && (s.level || 1) >= 2 ? '👑 BOSS KO' : `LVL ${s.level || 1}`;
+      const lvlTag = s.won && (s.level || 1) >= 3 ? '👑 BOSS KO' : `LVL ${s.level || 1}`;
       const isNew = highlightTs && s.ts === highlightTs;
       return `
         <div class="lb-row ${idx === 0 ? 'top1' : ''} ${isNew ? 'just-saved' : ''}">

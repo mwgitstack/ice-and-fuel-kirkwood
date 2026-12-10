@@ -6,6 +6,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { loadRoster } from './config/roster.js';
 import { buildIceAndFuelBar } from './scene/iceAndFuelBar.js';
+import { buildHeliosCantina } from './scene/heliosCantina.js';
+import { buildKirkwoodStorefront } from './scene/kirkwoodStorefront.js';
 import { BarCharacter } from './entities/character.js';
 import { SkylarStarboi } from './entities/skylarFairy.js';
 import { createBuschLightCanTexture } from './textures/proceduralTextures.js';
@@ -91,9 +93,32 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
 // ============================================================================
-// BUILD KIRKWOOD ICE & FUEL BAR + CHARACTERS
+// BUILD 3 KIRKWOOD ARENAS (LVL 1: ICE & FUEL BAR, LVL 2: HELIOS CANTINA DECK, LVL 3: FRONT STOREFRONT!)
 // ============================================================================
-const bar = buildIceAndFuelBar(scene);
+const indoorBar = buildIceAndFuelBar(scene);
+const heliosDeck = buildHeliosCantina(scene);
+const frontStreet = buildKirkwoodStorefront(scene);
+let bar = indoorBar;
+const policeOverlayEl = document.getElementById('police-overlay');
+
+function switchArena(nextArena, isOutdoorNight = false) {
+  indoorBar.root.visible = nextArena === indoorBar;
+  heliosDeck.root.visible = nextArena === heliosDeck;
+  frontStreet.root.visible = nextArena === frontStreet;
+  indoorBar.setPoliceChaos(false);
+  bar = nextArena;
+  bar.resetProps();
+  if (isOutdoorNight) {
+    scene.background.setHex(0x090d1a);
+    scene.fog.color.setHex(0x0b1020);
+    scene.fog.density = 0.02;
+  } else {
+    scene.background.setHex(0x0b0a0e);
+    scene.fog.color.setHex(0x130e11);
+    scene.fog.density = 0.028;
+  }
+}
+
 const skylar = new SkylarStarboi(scene);
 const sound = new SoundEngine();
 const vfx = new VfxSystem(scene);
@@ -129,13 +154,16 @@ document.getElementById('btn-done-leaderboard')?.addEventListener('click', () =>
   lbModal?.classList.add('hidden');
 });
 
-// Wire ambient glass shattering & smashed jukebox electrical sparks!
-bar.setOnGlassShatter((pos, tintHex) => {
+// Wire ambient glass shattering across all 3 arenas & smashed jukebox electrical sparks!
+const handleGlassShatter = (pos, tintHex) => {
   sound.playGlassCrash();
   vfx.spawnGlassShards(pos, tintHex, 18);
   vfx.spawnBeerSpray(pos, 10);
-});
-bar.setOnJukeboxSpark((pos) => {
+};
+indoorBar.setOnGlassShatter(handleGlassShatter);
+heliosDeck.setOnGlassShatter(handleGlassShatter);
+frontStreet.setOnGlassShatter(handleGlassShatter);
+indoorBar.setOnJukeboxSpark((pos) => {
   vfx.spawnElectricSparks(pos, 10);
   if (Math.random() < 0.45) sound.playElectricZap();
 });
@@ -155,6 +183,8 @@ const bartender = characters.bartender;
 const chud = characters.chud;
 const emily = characters.emily;
 const mulesy = characters.buddy8;
+const cop1 = characters.cop1;
+const cop2 = characters.cop2;
 const allCharactersList = Object.values(characters);
 
 // Reusable 3D Busch Light Can projectile that CHUD chucks at the player at 30s!
@@ -267,7 +297,7 @@ function positionAmbientBuddies() {
   bartender.resetForMatch(bx, bz, bFacing);
   bartender.state = 'bartender';
 
-  // Hide CHUD & EMILY until their timed entrances (20s Emily on the bar, 30s Chud)!
+  // Hide CHUD, EMILY & KIRKWOOD PD COPS until their triggers!
   if (chud && chud !== player) {
     chud.maxHp = chud.profile.maxHp || 90;
     chud.resetForMatch(-6.6, 2.35, 1.3);
@@ -278,6 +308,17 @@ function positionAmbientBuddies() {
     emily.resetForMatch(1.15, -1.75, -Math.PI * 0.5);
     emily.root.visible = false;
   }
+  [cop1, cop2].forEach((cop, idx) => {
+    if (cop && cop !== player) {
+      cop.maxHp = cop.profile.maxHp || 95;
+      cop.resetForMatch(-6.6, 2.2 - idx * 0.85, 1.3);
+      cop.root.visible = false;
+    }
+  });
+  bartender.root.visible = true;
+  barPatrons.forEach((p) => {
+    p.root.visible = true;
+  });
   if (player) player.root.visible = true;
   coreRivals.forEach((r) => {
     r.root.visible = true;
@@ -374,6 +415,8 @@ const game = {
   emilyHopTimer: 0,
   emilyHopStart: new THREE.Vector3(),
   chudEntered: false,
+  policeChaos: false,
+  policeSirenTimer: 0,
 };
 
 function awardBonus(label, pts, worldPos = null, icon = '⭐') {
@@ -601,12 +644,13 @@ function startMatch() {
   sound.unlock();
   sound.startJukebox();
 
+  switchArena(indoorBar, false);
+  policeOverlayEl?.classList.add('hidden');
   titleScreen.classList.add('hidden');
   endScreen.classList.add('hidden');
   hud.setVisible(true);
 
   assignRolesForPlayable(selectedPlayableId);
-  bar.resetProps();
   skylar.reset();
   enemies = [...coreRivals];
   positionAmbientBuddies();
@@ -660,6 +704,8 @@ function startMatch() {
   game.emilyOnBar = false;
   game.emilyHopTimer = 0;
   game.chudEntered = false;
+  game.policeChaos = false;
+  game.policeSirenTimer = 0;
 
   allCharactersList.forEach((c) => {
     c.isBoss = false;
@@ -689,68 +735,249 @@ function beginBlackoutToFight() {
   hud.showDialogue(bartender.profile.name, "LAST CALL, KIRKWOOD! SETTLE YOUR TAB!", 3.2);
 }
 
-/** Transition cleanly from Level 1 into LEVEL 2: BOSS FIGHT vs. MULESY! */
-function startLevel2Boss() {
+/** 🚨 Hitting KORIE HARIS triggers COMPLETE POLICE RAID CHAOS inside Ice & Fuel! */
+function triggerPoliceChaos() {
+  if (game.level !== 1) return;
+  if (game.phase === 'intro') {
+    game.phase = 'fighting';
+    game.lightLevel = 1.0;
+    hud.setBlackout(0);
+  }
+
+  const firstTrigger = !game.policeChaos;
+  game.policeChaos = true;
+  game.policeSirenTimer = 2.6;
+  indoorBar.setPoliceChaos(true);
+  policeOverlayEl?.classList.remove('hidden');
+
+  sound.playPoliceSiren();
+  sound.playRecordScratch();
+  sound.playCrowdOoh();
+  triggerHaptic('ko');
+  game.cameraShake = 0.45;
+  indoorBar.knockPropsNear(new THREE.Vector3(-2.5, 0, 0), 8.5, 3.2);
+
+  if (firstTrigger) {
+    // Spawn 2 Kirkwood PD Officers rushing straight through the front door!
+    [cop1, cop2].forEach((cop, idx) => {
+      if (!cop || cop === player) return;
+      cop.root.visible = true;
+      cop.maxHp = cop.profile.maxHp || 95;
+      cop.resetForMatch(-6.2, 2.25 - idx * 0.9, 1.3);
+      cop.profile.role = 'enemy';
+      cop.profile.accent = idx === 0 ? 'blue' : 'orange';
+      cop.aiCooldown = 0.75 + idx * 0.35;
+      if (!enemies.includes(cop)) enemies.push(cop);
+      vfx.spawnHitBurst(cop.position.clone().add(new THREE.Vector3(0, 1.2, 0)), idx === 0 ? 0x2890ff : 0xff2838, 16, 4.8);
+    });
+
+    // Make patrons jump & panic in chaos!
+    barPatrons.forEach((p) => {
+      if (p.root.visible && p.state === 'seated') p.cheerTimer = 4.0;
+    });
+
+    hud.showLevelBanner(
+      '🚨 KIRKWOOD PD RESPONDING 🚨',
+      'POLICE RAID!!',
+      'YOU HIT KORIE HARIS — COMPLETE BAR CHAOS!!',
+      2600,
+      'boss'
+    );
+    hud.showDialogue('KIRKWOOD PD', 'FREEZE!! NOBODY TOUCHES KORIE HARIS! EVERYBODY DOWN!!', 4.0);
+  }
+}
+
+/** LEVEL 2: HELIOS CANTINA — Smaller Red Back Deck (8 Characters Total, Red Brick Wall, 1 Bar Door, Black Patio Tables!) */
+function startLevel2Helios() {
   if (game.phase !== 'fighting' || game.level >= 2) return;
   game.level = 2;
   game.levelTransitioning = false;
   game.activeTakedown = null;
   game.activeBarSlide = null;
   game.grabbedEnemy = null;
-  game.timer = Math.max(game.timer, 120);
+  game.policeChaos = false;
+  policeOverlayEl?.classList.add('hidden');
+  skylar.reset();
+  game.timer = Math.max(game.timer, 150);
 
-  // Pick MULESY as the undisputed Level 2 Boss (or FREY if user chose to play as Mulesy!)
+  switchArena(heliosDeck, true);
+
+  // Hide everyone first, then place EXACTLY 8 characters total on the cozy Helios Cantina red deck!
+  allCharactersList.forEach((c) => {
+    c.root.visible = false;
+    c.velocity.set(0, 0, 0);
+    c.isBoss = false;
+  });
+
+  // 1. Player steps out the single back bar door onto Helios Cantina with a +50 HP Heal!
+  const healAmt = 50;
+  player.root.visible = true;
+  player.hp = Math.min(player.maxHp, player.hp + healAmt);
+  player.position.set(-0.9, 0, -1.65);
+  player.facingAngle = 0.2;
+  player.targetFacing = 0.2;
+  player.state = 'idle';
+  player.hasBat = false;
+  player.heldBat.visible = false;
+  player.hasBottle = false;
+  player.heldBottle.visible = false;
+  hud.spawnFloatingNumber(player.getHeadWorldPosition(), `+${healAmt} PATIO HEAL!`, camera, 'heal');
+
+  // Pick 7 Kirkwood crew buddies (excluding player, bartender, cops, hidden specials & Boss Mulesy!) -> 8 TOTAL on deck!
+  const heliosCandidates = ['enemy5', 'enemy6', 'buddy9', 'buddy10', 'buddy5', 'buddy6', 'buddy12', 'enemy3', 'enemy4', 'buddy3']
+    .map((id) => characters[id])
+    .filter((c) => c && c !== player && c !== mulesy)
+    .slice(0, 7);
+
+  // First 2 are active deck brawlers; remaining 5 chill around the 3 black outdoor patio tables!
+  const deckFighters = heliosCandidates.slice(0, 2);
+  const deckPatrons = heliosCandidates.slice(2, 7);
+
+  const fighterSpawns = [
+    [-1.4, 0.9, -0.4],
+    [1.35, 0.75, -2.5],
+  ];
+  deckFighters.forEach((f, idx) => {
+    const [fx, fz, rot] = fighterSpawns[idx];
+    f.root.visible = true;
+    f.maxHp = f.profile.maxHp || 105;
+    f.resetForMatch(fx, fz, rot);
+    f.profile.role = 'enemy';
+    f.profile.accent = idx === 0 ? 'orange' : 'blue';
+    f.aiCooldown = 1.2 + idx * 0.4;
+  });
+
+  const patronSeats = [
+    [-3.55, -0.85, Math.PI / 2, 'seated'],
+    [-2.75, -1.68, 0, 'seated'],
+    [3.48, -0.75, -Math.PI / 2, 'seated'],
+    [2.65, -1.58, 0, 'seated'],
+    [3.15, 1.55, -Math.PI / 2, 'seated'],
+  ];
+  deckPatrons.forEach((p, idx) => {
+    const [px, pz, rot, mode] = patronSeats[idx];
+    p.root.visible = true;
+    p.maxHp = p.profile.maxHp || 85;
+    p.resetForMatch(px, pz, rot);
+    p.profile.role = 'regular';
+    p.state = mode;
+    p.heldPint.visible = true;
+    p.provoked = false;
+  });
+
+  enemies = [...deckFighters];
+  barPatrons = [...deckPatrons];
+
+  sound.playRecordScratch();
+  sound.playCrowdOoh();
+  triggerHaptic('milestone');
+  game.cameraShake = 0.24;
+
+  hud.showLevelBanner(
+    'LEVEL 2 · BACK PATIO DECK',
+    'HELIOS CANTINA',
+    'RED DECK SHOWDOWN · 8 CREW OUTSIDE · +50 HP HEAL!',
+    2900,
+    'level2'
+  );
+  hud.showDialogue(deckFighters[0].profile.name, "WELCOME TO HELIOS CANTINA! NOBODY LEAVES THE BACK DECK!", 3.6);
+}
+
+/** LEVEL 3: OUT IN FRONT OF KIRKWOOD ICE & FUEL (215 N. Kirkwood Rd Storefront) — FINAL BOSS MULESY! */
+function startLevel3StorefrontBoss() {
+  if (game.phase !== 'fighting' || game.level >= 3) return;
+  game.level = 3;
+  game.levelTransitioning = false;
+  game.activeTakedown = null;
+  game.activeBarSlide = null;
+  game.grabbedEnemy = null;
+  game.policeChaos = false;
+  policeOverlayEl?.classList.add('hidden');
+  skylar.reset();
+  game.timer = Math.max(game.timer, 150);
+
+  switchArena(frontStreet, true);
+
+  allCharactersList.forEach((c) => {
+    c.root.visible = false;
+    c.velocity.set(0, 0, 0);
+    c.isBoss = false;
+  });
+
+  // Pick MULESY as the undisputed Level 3 Final Boss (or FREY if player picked Mulesy!)
   const boss = mulesy && mulesy !== player ? mulesy : characters.enemy5 !== player ? characters.enemy5 : characters.enemy1;
   game.bossChar = boss;
 
-  // Reward the player with a +60 HP Second Wind & fresh baseball bat for the Boss Fight!
+  // Player steps out front onto the N. Kirkwood Rd sidewalk with a +60 HP Final Boss Heal!
   const healAmt = 60;
+  player.root.visible = true;
   player.hp = Math.min(player.maxHp, player.hp + healAmt);
-  bar.pickupBat.visible = !player.hasBat;
-  hud.spawnFloatingNumber(player.getHeadWorldPosition(), `+${healAmt} LVL 2 HEAL!`, camera, 'heal');
+  player.position.set(1.6, 0, 0.75);
+  player.facingAngle = -Math.PI / 2;
+  player.targetFacing = -Math.PI / 2;
+  player.state = 'idle';
+  player.hasBat = false;
+  player.heldBat.visible = false;
+  player.hasBottle = false;
+  player.heldBottle.visible = false;
+  hud.spawnFloatingNumber(player.getHeadWorldPosition(), `+${healAmt} FINAL BOSS HEAL!`, camera, 'heal');
 
-  // Step MULESY front-and-center as the heavyweight Final Boss!
+  // Step MULESY center-stage on the sidewalk in front of the glowing Kirkwood Ice & Fuel glass windows!
   boss.root.visible = true;
-  boss.maxHp = 240;
-  boss.resetForMatch(-2.2, 0.95, 0);
+  boss.maxHp = 260;
+  boss.resetForMatch(-1.75, 0.25, Math.PI / 2);
   boss.profile.role = 'enemy';
   boss.profile.accent = 'orange';
   boss.isBoss = true;
-  boss.bossSpecialTimer = 4.8;
+  boss.bossSpecialTimer = 4.6;
   boss.bossCharging = false;
   boss.bossChargeWindup = 0;
   boss.bossChargeTimer = 0;
-  boss.bossChargeDir = new THREE.Vector3(0, 0, 1);
-  boss.aiCooldown = 1.6;
+  boss.bossChargeDir = new THREE.Vector3(1, 0, 0);
+  boss.aiCooldown = 1.5;
   boss.heldPint.visible = false;
   boss.provoked = true;
 
-  const toPlayer = Math.atan2(player.position.x - boss.position.x, player.position.z - boss.position.z);
-  boss.facingAngle = toPlayer;
-  boss.targetFacing = toPlayer;
+  // 3 buddies watching the final boss street showdown from the storefront doorway!
+  const spectators = ['enemy1', 'enemy2', 'buddy3']
+    .map((id) => characters[id])
+    .filter((c) => c && c !== player && c !== boss);
+  const specSpots = [
+    [-0.9, -2.55, 0.1],
+    [0.0, -2.6, 0],
+    [0.9, -2.55, -0.1],
+  ];
+  spectators.forEach((sp, idx) => {
+    const [sx, sz, rot] = specSpots[idx];
+    sp.root.visible = true;
+    sp.resetForMatch(sx, sz, rot);
+    sp.profile.role = 'regular';
+    sp.state = 'idle';
+    sp.heldPint.visible = true;
+    sp.provoked = false;
+  });
 
   enemies = [boss];
+  barPatrons = [...spectators];
 
   sound.playRecordScratch();
   sound.playCrowdOoh();
   triggerHaptic('ko');
-  game.cameraShake = 0.3;
+  game.cameraShake = 0.32;
   vfx.spawnHitBurst(boss.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xff4444, 24, 5.8);
-  bar.knockPropsNear(boss.position, 2.2, 4.5);
 
   hud.showLevelBanner(
-    'LEVEL 2 · FINAL BOSS',
-    `LEVEL 2: ${boss.profile.name}`,
-    'KING OF THE JUKEBOX · +60 HP SECOND WIND!',
-    2800,
+    'LEVEL 3 · FINAL BOSS',
+    `LEVEL 3: ${boss.profile.name}`,
+    'OUT FRONT ON 215 N. KIRKWOOD RD · +60 HP HEAL!',
+    3000,
     'boss'
   );
   hud.showDialogue(
     boss.profile.name,
-    `LEVEL 2!! ${boss.profile.name} RUNS ICE & FUEL — STEP UP TO THE BOSS!!`,
-    4.0
+    `LEVEL 3!! TAKE IT OUT FRONT ON KIRKWOOD RD — ${boss.profile.name} IS THE FINAL BOSS!!`,
+    4.2
   );
-  cheerRegulars();
 }
 
 function finishMatch(won) {
@@ -765,6 +992,9 @@ function finishMatch(won) {
   game.activeTakedown = null;
   game.activeBarSlide = null;
   game.grabbedEnemy = null;
+  game.policeChaos = false;
+  indoorBar.setPoliceChaos(false);
+  policeOverlayEl?.classList.add('hidden');
   bar.setBossAura(null);
 
   winner.state = 'chug';
@@ -802,9 +1032,9 @@ function finishMatch(won) {
   const bonusesEl = document.getElementById('end-bonuses');
 
   if (won) {
-    eyebrow.textContent = 'LEVEL 2 CLEARED · BOSS MULESY DEFEATED';
+    eyebrow.textContent = 'ALL 3 LEVELS CLEARED · BOSS MULESY DEFEATED';
     title.textContent = `${winner.profile.name} TAKES THE CROWN!`;
-    sub.textContent = `${winner.profile.name} survived Level 1, knocked out Boss ${game.bossChar?.profile.name || 'MULESY'}, and earned the victory chug!`;
+    sub.textContent = `${winner.profile.name} conquered Ice & Fuel, cleared Helios Cantina, and KO'd Boss ${game.bossChar?.profile.name || 'MULESY'} out on N. Kirkwood Rd!`;
   } else {
     eyebrow.textContent = `LEVEL ${game.level} · LAST CALL`;
     title.textContent = `${winner.profile.name} WINS THE BAR!`;
@@ -870,14 +1100,17 @@ function getStandingActiveCount() {
 }
 
 function tryProvokePatron(patron, reason = 'bump') {
-  if (!patron || patron === bartender || patron === player) return false;
+  if (!patron || !patron.root.visible || patron === bartender || patron === player) return false;
   if (patron.state === 'ko' || patron.state === 'bar_dance' || enemies.includes(patron)) return false;
 
-  // Save Level 2 Final Boss MULESY for his epic Level 2 Boss Showdown!
-  if (game.level === 1 && patron === mulesy && mulesy !== player) {
+  // In Level 3 Final Boss showdown, keep storefront spectators cheering safely!
+  if (game.level >= 3) return false;
+
+  // Save Final Boss MULESY for his Level 3 Kirkwood Rd Boss Showdown!
+  if (game.level < 3 && patron === mulesy && mulesy !== player) {
     if (!patron._bossTeaseCd || patron._bossTeaseCd <= 0) {
       patron._bossTeaseCd = 4.0;
-      hud.showDialogue(patron.profile.name, "EASY PAL — SAVE IT FOR LEVEL 2! I'M THE BOSS!", 2.5);
+      hud.showDialogue(patron.profile.name, "EASY PAL — SAVE IT FOR LEVEL 3 OUT FRONT! I'M THE BOSS!", 2.5);
     }
     return false;
   }
@@ -925,7 +1158,7 @@ function getNearestEnemy(maxDist = 99, onlyStanding = false, includeAllNpcs = fa
   let bestD = maxDist;
   const pool = includeAllNpcs ? [...enemies, ...getAllSeatedBystanders(), bartender] : enemies;
   for (const en of pool) {
-    if (en.state === 'ko') continue;
+    if (!en || !en.root.visible || en.state === 'ko') continue;
     if (onlyStanding && en.state === 'knockdown') continue;
     const d = player.position.distanceTo(en.position);
     if (d < bestD) {
@@ -1175,8 +1408,8 @@ function throwGrabbedEnemy() {
   const fx = Math.sin(player.facingAngle);
   const fz = Math.cos(player.facingAngle);
 
-  // If near the front of the oak bar counter and throwing toward/along it -> AUTO BAR SLIDE!!
-  const nearBarFront = player.position.x > -6.5 && player.position.x < 1.15 && player.position.z < 0.2;
+  // If in Level 1 near the front of the oak bar counter and throwing toward/along it -> AUTO BAR SLIDE!!
+  const nearBarFront = game.level === 1 && player.position.x > -6.5 && player.position.x < 1.15 && player.position.z < 0.2;
   if (nearBarFront && fz < 0.35) {
     startBarSlide(en, fx);
     return;
@@ -1365,6 +1598,8 @@ function handleEnemyKO(en) {
     awardBonus('BRAD KO BONUS', 100, headPos, '🏈');
   } else if (en.profile.id === 'chud') {
     awardBonus('CHUD SLAYER', 100, headPos, '👴');
+  } else if (en.profile.id === 'cop1' || en.profile.id === 'cop2') {
+    awardBonus('ESCAPED KIRKWOOD PD', 100, headPos, '🚨');
   } else if (en.profile.id === 'buddy10') {
     awardBonus('LIL RO UPSET', 75, headPos, '💪');
   }
@@ -1383,9 +1618,15 @@ function handleEnemyKO(en) {
       game.levelTransitioning = true;
       awardBonus('LEVEL 1 CLEARED', 75, player.getHeadWorldPosition(), '🍻');
       setTimeout(() => {
-        if (game.phase === 'fighting') startLevel2Boss();
-      }, 1150);
-    } else if (game.level >= 2) {
+        if (game.phase === 'fighting') startLevel2Helios();
+      }, 1200);
+    } else if (game.level === 2 && !game.levelTransitioning) {
+      game.levelTransitioning = true;
+      awardBonus('HELIOS CANTINA CLEARED', 125, player.getHeadWorldPosition(), '🌮');
+      setTimeout(() => {
+        if (game.phase === 'fighting') startLevel3StorefrontBoss();
+      }, 1200);
+    } else if (game.level >= 3) {
       setTimeout(() => {
         if (game.phase === 'fighting') finishMatch(true);
       }, 1250);
@@ -1688,6 +1929,8 @@ function updatePlayer(dt) {
 
       for (const en of allTargets) {
         if (
+          !en ||
+          !en.root.visible ||
           en.state === 'ko' ||
           en.state === 'knockdown' ||
           en.state === 'grabbed' ||
@@ -1714,25 +1957,21 @@ function updatePlayer(dt) {
             player.attackHasHit = true;
             hitCountThisSwing += 1;
 
-            if (en === bartender) {
+            if (en === bartender && bartender.root.visible) {
               en.state = 'hit';
-              en.stateTimer = 0.45;
+              en.stateTimer = 0.55;
               en.triggerHitFlash();
               sound.playGlassCrash();
               sound.playBeerSpray();
-              triggerHaptic('heavy');
-              game.cameraShake = 0.2;
+              triggerHaptic('ko');
               game.barTab = Math.max(0, game.barTab - 10);
-              vfx.spawnBeerSpray(new THREE.Vector3(player.position.x, 1.35, -1.7), 24);
-              bar.knockPropsNear(new THREE.Vector3(en.position.x, 1.15, -1.8), 1.8, 4.0);
-              hud.spawnFloatingNumber(en.getHeadWorldPosition(), 'CUT OFF! -$10', camera, 'heavy');
-              const korieLines = [
-                "OH NO YOU DIDN'T! YOU'RE CUT OFF!",
-                "SWING AT THE BARTENDER?! DOUBLE TAB!",
-                "GET OUTTA MY BAR, SMARTASS!",
-              ];
-              hud.showDialogue(en.profile.name, pickRandomLine(korieLines, "YOU'RE CUT OFF!"), 2.6);
-              player.velocity.z += 5.5;
+              vfx.spawnBeerSpray(en.getHeadWorldPosition(), 26);
+              bar.knockPropsNear(new THREE.Vector3(en.position.x, 1.15, -1.8), 2.4, 4.5);
+              hud.spawnFloatingNumber(en.getHeadWorldPosition(), '🚨 POLICE CALLED!!', camera, 'heavy');
+              hud.showDialogue(en.profile.name, "THAT'S IT!! CALLING KIRKWOOD PD!! EVERYBODY RUN!!", 3.2);
+              const awayZ = player.position.z < -2.2 ? 3.5 : 5.5;
+              player.velocity.z += awayZ;
+              triggerPoliceChaos();
               break;
             }
 
@@ -2143,8 +2382,9 @@ function updateEnemies(dt) {
     const flySpeed = Math.hypot(en.velocity.x, en.velocity.z);
     bar.pushPropsWithMover(en.position, en.velocity, en.radius, en.state === 'knockdown');
 
-    // Throwing or blasting someone into the JUKEBOX smashes it wide open!
+    // In Level 1: Throwing or blasting someone into the JUKEBOX smashes it wide open!
     if (
+      game.level === 1 &&
       (en.state === 'knockdown' || en.thrownByPlayer) &&
       flySpeed > 3.6 &&
       en.position.x < -5.82 &&
@@ -2154,6 +2394,7 @@ function updateEnemies(dt) {
       en.thrownByPlayer = false;
       triggerJukeboxSmash(en);
     } else if (
+      game.level === 1 &&
       en.thrownByPlayer &&
       flySpeed > 4.2 &&
       !game.activeBarSlide &&
@@ -2296,8 +2537,10 @@ function updateCamera(dt, elapsed) {
       game.camYawOffset
     );
     desiredPos.copy(focus).add(offset);
-    desiredPos.x = THREE.MathUtils.clamp(desiredPos.x, -5.8, 5.8);
-    desiredPos.z = THREE.MathUtils.clamp(desiredPos.z, 2.2, 6.6 + portraitPull);
+    const maxCamX = game.level === 2 ? 3.2 : 5.8;
+    const maxCamZ = game.level === 2 ? 5.2 + portraitPull : 6.6 + portraitPull;
+    desiredPos.x = THREE.MathUtils.clamp(desiredPos.x, -maxCamX, maxCamX);
+    desiredPos.z = THREE.MathUtils.clamp(desiredPos.z, 2.0, maxCamZ);
 
     desiredLook.set(focus.x, 1.22, focus.z - 0.65);
   }
@@ -2362,7 +2605,7 @@ function updatePromptsAndHints() {
     hud.updateWorldPrompt(labelPos, 'F', hsMatch.hotspot.label, camera);
     bar.setHotspotBeacon(new THREE.Vector3(labelPos.x, 0, labelPos.z), 0xffcf4d);
     mobileContextAction = hsMatch.hotspot.label;
-  } else if (game.grabbedEnemy) {
+  } else if (game.level === 1 && game.grabbedEnemy) {
     // Highlight Jukebox or Bar Counter while holding someone so the player can aim their throw!
     const dJb = Math.hypot(player.position.x - -6.1, player.position.z - 0.55);
     const dBar = Math.hypot(
@@ -2462,8 +2705,24 @@ function animate() {
     game.timer -= dt;
     game.fightElapsed += dt;
 
-    // At ~15 seconds into the fight (and encores every 42s), Skylar the Starboi zooms through!
-    if (game.fightElapsed >= game.nextSkylarTime && !skylar.active) {
+    // Continuous chaotic tremor & periodic wailing siren during Level 1 POLICE RAID CHAOS!
+    if (game.policeChaos && game.level === 1) {
+      game.cameraShake = Math.max(game.cameraShake, 0.085);
+      game.policeSirenTimer -= rawDt;
+      if (game.policeSirenTimer <= 0) {
+        game.policeSirenTimer = 2.8;
+        sound.playPoliceSiren();
+      }
+      const copsAlive = [cop1, cop2].some((c) => c && c.root.visible && c.state !== 'ko');
+      if (!copsAlive) {
+        game.policeChaos = false;
+        indoorBar.setPoliceChaos(false);
+        policeOverlayEl?.classList.add('hidden');
+      }
+    }
+
+    // At ~15 seconds into Level 1 (and encores every 42s), Skylar the Starboi zooms through!
+    if (game.level === 1 && game.fightElapsed >= game.nextSkylarTime && !skylar.active) {
       game.skylarPasses += 1;
       game.nextSkylarTime = game.fightElapsed + 42.0;
       skylar.launch(game.skylarPasses % 2 === 1);
@@ -2476,8 +2735,8 @@ function animate() {
       );
     }
 
-    // At 20 seconds into the fight, EMILY spawns on the side of the bar, hops up onto the counter & starts dancing!
-    if (game.fightElapsed >= 20.0 && !game.emilyOnBar && emily && emily !== player) {
+    // At 20 seconds into Level 1, EMILY spawns on the side of the bar, hops up onto the counter & starts dancing!
+    if (game.level === 1 && game.fightElapsed >= 20.0 && !game.emilyOnBar && emily && emily !== player) {
       game.emilyOnBar = true;
       game.emilyHopTimer = 0.001;
       emily.root.visible = true;
@@ -2538,8 +2797,8 @@ function animate() {
       }
     }
 
-    // At 30 seconds into the fight, CHUD the old bald man bursts in & hurls a Busch Light at the main fighter!
-    if (game.fightElapsed >= 30.0 && !game.chudEntered && chud && chud !== player) {
+    // At 30 seconds into Level 1, CHUD the old bald man bursts in & hurls a Busch Light at the main fighter!
+    if (game.level === 1 && game.fightElapsed >= 30.0 && !game.chudEntered && chud && chud !== player) {
       game.chudEntered = true;
       chud.root.visible = true;
       chud.maxHp = chud.profile.maxHp || 90;
@@ -2651,7 +2910,7 @@ function animate() {
   }
 
   bar.setBossAura(
-    game.level >= 2 && game.bossChar && game.bossChar.state !== 'ko' ? game.bossChar.position : null,
+    game.level >= 3 && game.bossChar && game.bossChar.state !== 'ko' ? game.bossChar.position : null,
     Boolean(game.bossChar && (game.bossChar.bossCharging || game.bossChar.bossChargeWindup > 0))
   );
   bar.update(dt, elapsed, game.lightLevel);
@@ -2685,6 +2944,7 @@ function animate() {
       player,
       enemies: hudEnemies,
       level: game.level,
+      policeChaos: game.policeChaos,
       score: game.score,
       barTab: game.barTab,
       tokens: game.tokens,

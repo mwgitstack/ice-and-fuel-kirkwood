@@ -1065,4 +1065,35 @@ export class SoundEngine {
       this.musicGain.gain.linearRampToValueAtTime(0.72, now + 2.4);
     }
   }
+
+  /** Wailing 2-tone Kirkwood PD police siren burst for when someone hits Korie Haris! */
+  playPoliceSiren() {
+    this.ensure();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const out = this.sfxGain;
+
+    for (let cycle = 0; cycle < 3; cycle++) {
+      const t0 = now + cycle * 0.62;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(660, t0);
+      osc.frequency.linearRampToValueAtTime(1180, t0 + 0.31);
+      osc.frequency.linearRampToValueAtTime(640, t0 + 0.6);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2200, t0);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.16, t0 + 0.05);
+      g.gain.setValueAtTime(0.15, t0 + 0.52);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.61);
+
+      osc.connect(lp).connect(g).connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.62);
+    }
+  }
 }

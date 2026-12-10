@@ -998,8 +998,10 @@ export function buildIceAndFuelBar(scene) {
 
   // 10. MOVABLE DINING TABLES, CONDIMENTS, BURGUNDY VINYL ARMCHAIRS & HEAVY WALL BOOTH
   const colliders = [
-    // Heavy anchored bar counter (X: -6.7 .. +0.9, Z: -4.4 .. -1.35)
-    { minX: -6.7, maxX: 0.9, minZ: -4.4, maxZ: -1.35 },
+    // Front oak bar counter slab ONLY — leaves an open aisle on the right (x > 0.82) so you can WALK BEHIND THE BAR next to Korie Haris!
+    { minX: -6.55, maxX: 0.82, minZ: -2.42, maxZ: -1.42 },
+    // Back-bar liquor cabinet wall
+    { minX: -6.9, maxX: 0.82, minZ: -4.4, maxZ: -3.65 },
     // Heavy built-in wall booth bench
     { minX: 3.3, maxX: 5.0, minZ: -4.4, maxZ: -3.55 },
   ];
@@ -1417,6 +1419,23 @@ export function buildIceAndFuelBar(scene) {
   cornerMood.position.set(6.4, 3.1, -3.5);
   root.add(cornerMood);
 
+  // Flashing RED & BLUE Kirkwood PD Police Raid Chaos Lights (off until someone hits Korie Haris!)
+  const policeRedLight = new THREE.PointLight(0xff1e2d, 0, 14, 1.2);
+  policeRedLight.position.set(-4.5, 3.2, 1.8);
+  root.add(policeRedLight);
+  const policeBlueLight = new THREE.PointLight(0x1e88ff, 0, 14, 1.2);
+  policeBlueLight.position.set(3.5, 3.2, 1.8);
+  root.add(policeBlueLight);
+  let policeChaosActive = false;
+
+  function setPoliceChaos(active) {
+    policeChaosActive = Boolean(active);
+    if (!policeChaosActive) {
+      policeRedLight.intensity = 0;
+      policeBlueLight.intensity = 0;
+    }
+  }
+
   // 14. INTERACTIVE ENVIRONMENTAL TAKEDOWN HOTSPOTS
   const hotspots = [
     {
@@ -1479,12 +1498,25 @@ export function buildIceAndFuelBar(scene) {
       f.light.intensity = f.baseIntensity * lightLevel;
     });
 
+    // Wild light flicker & sweeping Red/Blue police sirens during POLICE RAID CHAOS!
+    let effectiveLight = lightLevel;
+    if (policeChaosActive) {
+      const flicker = Math.sin(elapsed * 43.0) * Math.sin(elapsed * 29.0) > -0.15 ? 1.0 : 0.14;
+      effectiveLight = lightLevel * flicker;
+      const redPhase = Math.sin(elapsed * 14.0) > 0;
+      policeRedLight.intensity = redPhase ? 14.5 : 0.8;
+      policeBlueLight.intensity = redPhase ? 0.8 : 14.5;
+      policeRedLight.position.x = Math.cos(elapsed * 4.5) * 4.8;
+      policeBlueLight.position.x = -Math.cos(elapsed * 4.5) * 4.8;
+    }
+
     pendantLights.forEach((p, idx) => {
       const pulse = 0.96 + Math.sin(elapsed * 2.5 + idx * 1.3) * 0.04;
-      p.light.intensity = p.baseIntensity * lightLevel * pulse;
-      p.dome.material.emissiveIntensity = 1.55 * lightLevel;
+      const chaosDip = policeChaosActive && Math.sin(elapsed * (31 + idx * 7)) < -0.3 ? 0.08 : 1.0;
+      p.light.intensity = p.baseIntensity * effectiveLight * pulse * chaosDip;
+      p.dome.material.emissiveIntensity = 1.55 * effectiveLight * chaosDip;
       if (p.hazeMat) {
-        p.hazeMat.opacity = 0.24 * lightLevel * pulse;
+        p.hazeMat.opacity = 0.24 * effectiveLight * pulse * chaosDip;
       }
     });
 
@@ -1865,11 +1897,12 @@ export function buildIceAndFuelBar(scene) {
     });
     hotspotBeacon.visible = false;
     bossAuraRing.visible = false;
+    setPoliceChaos(false);
   }
 
   return {
     root,
-    bounds: { minX: -6.95, maxX: 6.95, minZ: -3.7, maxZ: 3.75 },
+    bounds: { minX: -6.95, maxX: 6.95, minZ: -3.55, maxZ: 3.75 },
     colliders,
     hotspots,
     pickupPint,
@@ -1885,6 +1918,7 @@ export function buildIceAndFuelBar(scene) {
     isJukeboxSmashed: () => jukeboxSmashed,
     setHotspotBeacon,
     setBossAura,
+    setPoliceChaos,
     findNearestBottle,
     takeBottle,
     setOnGlassShatter: (fn) => {

@@ -8,6 +8,7 @@ import {
   createRamsJerseyTexture,
   createRunningVestTexture,
   createWallaQuarterZipTexture,
+  createPoliceUniformTexture,
   createSpeckleShirtTexture,
 } from '../textures/proceduralTextures.js';
 
@@ -747,6 +748,28 @@ export class BarCharacter {
 
     this.headGroup.add(this.capGroup);
 
+    // Classic Kirkwood PD peaked police officer hat with shiny gold badge & glossy black visor!
+    this.policeHatGroup = new THREE.Group();
+    const pHatNavy = new THREE.MeshStandardMaterial({ color: 0x152036, roughness: 0.65 });
+    const pHatVisorMat = new THREE.MeshStandardMaterial({ color: 0x0e1016, roughness: 0.14, metalness: 0.4 });
+    const pHatBadgeMat = new THREE.MeshStandardMaterial({ color: 0xffd24c, roughness: 0.22, metalness: 0.85 });
+    const pCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.162, 0.085, 18), pHatNavy);
+    pCrown.position.set(0, 0.16, -0.005);
+    this.policeHatGroup.add(pCrown);
+    const pBand = new THREE.Mesh(new THREE.CylinderGeometry(0.164, 0.164, 0.036, 18), pHatVisorMat);
+    pBand.position.set(0, 0.108, 0);
+    this.policeHatGroup.add(pBand);
+    const pVisor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 0.14), pHatVisorMat);
+    pVisor.position.set(0, 0.095, 0.155);
+    pVisor.rotation.x = 0.14;
+    this.policeHatGroup.add(pVisor);
+    const pBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), pHatBadgeMat);
+    pBadge.scale.set(0.85, 1.15, 0.35);
+    pBadge.position.set(0, 0.158, 0.175);
+    this.policeHatGroup.add(pBadge);
+    this.policeHatGroup.visible = false;
+    this.headGroup.add(this.policeHatGroup);
+
     // Dazed / KO orbiting twinkling stars ring
     this.dazeGroup = new THREE.Group();
     this.dazeGroup.position.y = 0.33;
@@ -1109,6 +1132,9 @@ export class BarCharacter {
     } else if (p.shirtPattern === 'walla_qzip') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createWallaQuarterZipTexture();
+    } else if (p.shirtPattern === 'police') {
+      this.materials.shirtMat.color.set('#ffffff');
+      this.materials.shirtMat.map = createPoliceUniformTexture();
     } else if (p.shirtPattern === 'speckle') {
       this.materials.shirtMat.color.set('#ffffff');
       this.materials.shirtMat.map = createSpeckleShirtTexture(
@@ -1180,9 +1206,12 @@ export class BarCharacter {
     this.glassesGroup.visible = Boolean(p.glasses && !p.sunglasses);
 
     // Hat & volumetric 3D hairstyle visibility
-    const hasHat = p.hat === 'beanie' || p.hat === 'cap';
+    const hasHat = p.hat === 'beanie' || p.hat === 'cap' || p.hat === 'police';
     this.beanieGroup.visible = p.hat === 'beanie';
     this.capGroup.visible = p.hat === 'cap';
+    if (this.policeHatGroup) {
+      this.policeHatGroup.visible = p.hat === 'police';
+    }
     this.capGroup.rotation.y = p.hatBackwards ? Math.PI : 0;
     if (this.hatShadesGroup) {
       this.hatShadesGroup.visible = p.hat === 'cap' && Boolean(p.hatShades);
