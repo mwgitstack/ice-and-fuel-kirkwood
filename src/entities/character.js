@@ -1679,6 +1679,23 @@ export class BarCharacter {
       rArmX = -0.52 + wipe * 0.15;
       rArmZ = -0.18 + Math.cos(elapsed * 3.2) * 0.1;
       rElbowX = -0.92;
+    } else if (this.state === 'fist_pump') {
+      // Heroic close-up bathroom power-up fist pump!
+      const p = Math.sin(elapsed * 11.5);
+      const lift = Math.abs(p);
+      hipsY = 0.93 + lift * 0.032;
+      torsoRotX = -0.1;
+      torsoRotY = p * 0.08;
+      headRotX = -0.14;
+      headRotY = -p * 0.06;
+      rArmX = -2.42 + p * 0.28;
+      rArmZ = -0.36;
+      rElbowX = -0.35 - lift * 0.25;
+      lArmX = -2.35 - p * 0.24;
+      lArmZ = 0.36;
+      lElbowX = -0.45 - lift * 0.2;
+      lLegX = -0.06;
+      rLegX = 0.06;
     } else if (this.state === 'bar_slide') {
       // Classic Western/Road-House face-down slide shooting across the varnished oak bar counter!
       const flail = Math.sin(elapsed * 22);

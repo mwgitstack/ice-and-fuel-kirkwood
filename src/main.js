@@ -485,6 +485,7 @@ const game = {
   copsSpawned: 0,
   bathroomUsed: false,
   bathroomTimer: 0,
+  bathroomExitTimer: 0,
   bathroomBuffTimer: 0,
 };
 
@@ -784,6 +785,7 @@ function startMatch() {
   game.copsSpawned = 0;
   game.bathroomUsed = false;
   game.bathroomTimer = 0;
+  game.bathroomExitTimer = 0;
   game.bathroomBuffTimer = 0;
 
   allCharactersList.forEach((c) => {
@@ -1020,7 +1022,7 @@ function startLevel3StorefrontBoss() {
 
   // Step MULESY center-stage on the sidewalk in front of the glowing Kirkwood Ice & Fuel glass windows!
   boss.root.visible = true;
-  boss.maxHp = 360;
+  boss.maxHp = 440;
   boss.resetForMatch(-1.75, 0.25, Math.PI / 2);
   boss.profile.role = 'enemy';
   boss.profile.accent = 'orange';
@@ -1028,12 +1030,12 @@ function startLevel3StorefrontBoss() {
   boss.bossHitStreak = 0;
   boss.bossRageTriggered = false;
   boss.bossCountering = false;
-  boss.bossSpecialTimer = 4.4;
+  boss.bossSpecialTimer = 3.8;
   boss.bossCharging = false;
   boss.bossChargeWindup = 0;
   boss.bossChargeTimer = 0;
   boss.bossChargeDir = new THREE.Vector3(1, 0, 0);
-  boss.aiCooldown = 1.25;
+  boss.aiCooldown = 0.9;
   boss.heldPint.visible = false;
   boss.provoked = true;
 
@@ -1368,6 +1370,7 @@ function triggerPunch() {
   if (
     game.levelIntroPauseTimer > 0 ||
     game.bathroomTimer > 0 ||
+    game.bathroomExitTimer > 0 ||
     game.activeTakedown ||
     player.state === 'hit' ||
     player.state === 'knockdown' ||
@@ -1441,6 +1444,7 @@ function triggerShoveOrGrab() {
   if (
     game.levelIntroPauseTimer > 0 ||
     game.bathroomTimer > 0 ||
+    game.bathroomExitTimer > 0 ||
     game.activeTakedown ||
     player.state === 'hit' ||
     player.state === 'knockdown' ||
@@ -1641,6 +1645,7 @@ function triggerDodge() {
   if (
     game.levelIntroPauseTimer > 0 ||
     game.bathroomTimer > 0 ||
+    game.bathroomExitTimer > 0 ||
     game.activeTakedown ||
     game.grabbedEnemy ||
     player.state === 'knockdown' ||
@@ -1669,7 +1674,7 @@ function triggerDodge() {
 }
 
 function triggerInteractOrTakedown() {
-  if (game.levelIntroPauseTimer > 0 || game.bathroomTimer > 0) return;
+  if (game.levelIntroPauseTimer > 0 || game.bathroomTimer > 0 || game.bathroomExitTimer > 0) return;
 
   // 0. Level 1 Far-Right Bathroom Door (1-time Full Health Restore + 15s Power-Up!)
   if (canUseBathroom()) {
@@ -2329,36 +2334,35 @@ function updatePlayer(dt) {
               const buffMult = game.bathroomBuffTimer > 0 ? 1.45 : 1.0;
               const dmg = Math.round((heavy ? 26 : 14) * (player.profile.damageMult || 1) * buffMult);
               en.hp = Math.max(0, en.hp - dmg);
-              const dazeScale = en.isBoss ? 0.55 : 1.0;
+              const dazeScale = en.isBoss ? 0.35 : 1.0;
               en.daze = Math.min(100, en.daze + Math.round((heavy ? 48 : 30) * dazeScale));
 
-              // FINAL BOSS MULESY COUNTERPUNCH ARMOR! Mash 2-3 hits and he shrugs it off & counter-hooks you!
+              // FINAL BOSS MULESY HYPER-ARMOR HAYMAKER COUNTER! 2 hits and he shrugs through and fires a massive haymaker!
               let bossTriggeredCounter = false;
               if (en.isBoss && en.hp > 0 && !en.isDazed && !en.bossCharging && en.bossChargeWindup <= 0) {
                 en.bossHitStreak = (en.bossHitStreak || 0) + 1;
-                const counterThreshold = en.bossRageTriggered ? 2 : 3;
-                if (en.bossHitStreak >= counterThreshold) {
+                if (en.bossHitStreak >= 2) {
                   bossTriggeredCounter = true;
                   en.bossHitStreak = 0;
                   en.bossCountering = true;
                   en.state = 'punch';
                   en.comboStep = 3;
-                  en.stateTimer = 0.42; // Crisp counter windup so sharp players can still dodge!
+                  en.stateTimer = 0.36; // Fast heavy haymaker counter — dodge right away!
                   en.attackHasHit = false;
                   en.velocity.set(0, 0, 0);
                   en.targetFacing = Math.atan2(player.position.x - en.position.x, player.position.z - en.position.z);
                   en.facingAngle = en.targetFacing;
                   en.setWindupGlow(true, 'both');
                   sound.playWhoosh(true);
-                  hud.spawnFloatingNumber(en.getHeadWorldPosition(), '⚠️ COUNTERPUNCH!', camera, 'heavy');
-                  hud.showDialogue(en.profile.name, "MY TURN!! WATCH THIS COUNTERPUNCH!!", 2.0);
+                  hud.spawnFloatingNumber(en.getHeadWorldPosition(), '⚠️ HAYMAKER COUNTER!', camera, 'heavy');
+                  hud.showDialogue(en.profile.name, "EAT THIS HAYMAKER!!", 2.0);
                 }
               }
 
               if (!bossTriggeredCounter) {
                 en.state = heavy && !enemies.includes(en) ? 'knockdown' : 'hit';
-                en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : en.isBoss ? 0.32 : 0.5) : en.isBoss ? 0.24 : 0.34;
-                const kbScale = en.isBoss ? 0.48 : 1.0;
+                en.stateTimer = heavy ? (!enemies.includes(en) ? 1.2 : en.isBoss ? 0.18 : 0.5) : en.isBoss ? 0.14 : 0.34;
+                const kbScale = en.isBoss ? 0.35 : 1.0;
                 en.velocity.set(fx * (heavy ? 6.5 : 3.2) * kbScale, 0, fz * (heavy ? 6.5 : 3.2) * kbScale);
               }
               en.triggerHitFlash();
@@ -2386,7 +2390,7 @@ function updatePlayer(dt) {
 
             if (en.hp > 0 && en.daze >= 100 && !en.isDazed) {
               en.isDazed = true;
-              en.dazeTimer = 5.5;
+              en.dazeTimer = en.isBoss ? 1.65 : 5.5; // Boss Mulesy shakes off stuns quickly!
               const dLines = en.profile.lines?.dazed || ["Whoa, easy...", "My head's spinnin'..."];
               hud.showDialogue(en.profile.name, pickRandomLine(dLines, 'Dizzy...'), 2.2);
             }
@@ -2587,7 +2591,7 @@ function updateEnemies(dt) {
         en.daze = 0;
       }
     } else {
-      en.daze = Math.max(0, en.daze - dt * 5);
+      en.daze = Math.max(0, en.daze - dt * (en.isBoss ? 14 : 5));
     }
 
     if (en.aiCooldown > 0) en.aiCooldown -= dt;
@@ -2597,19 +2601,21 @@ function updateEnemies(dt) {
 
       if (en.state === 'punch' && !en.attackHasHit && en.stateTimer < 0.21) {
         const d = en.position.distanceTo(player.position);
-        const reach = en.isBoss ? 1.62 : 1.42;
+        const reach = en.isBoss ? 1.76 : 1.42;
         if (d < reach && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.attackHasHit = true;
-          const isBossHeavyKnockdown = en.isBoss && (en.bossCountering || en.comboStep === 3 || en.bossRageTriggered);
-          // Regular enemy punch hits for 11 DMG (~15 punches to knock down a 160 HP player!); Boss & buffed fighters hit harder!
+          const isBossHaymaker = en.isBoss && (en.bossCountering || en.comboStep === 3 || en.bossRageTriggered);
+          // Regular enemy punch: 11 DMG (~15 hits); Boss Mulesy throws crushing Haymakers (22-26 DMG + Knockdown)!
           const dmg = en.isBoss
-            ? isBossHeavyKnockdown
-              ? 20
-              : 15
+            ? isBossHaymaker
+              ? en.bossRageTriggered
+                ? 26
+                : 22
+              : 16
             : Math.round(11 * (en.profile.damageMult || 1));
-          const mult = en.isBoss ? (isBossHeavyKnockdown ? 1.5 : 1.25) : en.profile.damageMult || 1;
+          const mult = en.isBoss ? (isBossHaymaker ? 1.65 : 1.3) : en.profile.damageMult || 1;
           player.hp = Math.max(0, player.hp - dmg);
-          if (isBossHeavyKnockdown) {
+          if (isBossHaymaker) {
             player.state = 'knockdown';
             player.stateTimer = 1.05;
           } else {
@@ -2618,21 +2624,21 @@ function updateEnemies(dt) {
           }
           player.triggerHitFlash();
           game.combo = 0;
-          game.cameraShake = isBossHeavyKnockdown ? 0.28 : 0.16 * Math.min(1.5, mult);
+          game.cameraShake = isBossHaymaker ? 0.3 : 0.16 * Math.min(1.5, mult);
           hud.flashHit(true);
-          sound.playPunch(isBossHeavyKnockdown || mult > 1.2 ? 3 : 1);
-          triggerHaptic(isBossHeavyKnockdown ? 'ko' : 'heavy');
+          sound.playPunch(isBossHaymaker || mult > 1.2 ? 3 : 1);
+          triggerHaptic(isBossHaymaker ? 'ko' : 'heavy');
 
           const push = player.position.clone().sub(en.position).setY(0).normalize();
-          player.velocity.addScaledVector(push, isBossHeavyKnockdown ? 7.2 : 4.5 * mult);
-          vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xff5a42, isBossHeavyKnockdown ? 16 : 10, 4.5);
+          player.velocity.addScaledVector(push, isBossHaymaker ? 7.8 : 4.5 * mult);
+          vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xff5a42, isBossHaymaker ? 18 : 10, 4.6);
           vfx.spawnSweatSplash(player.getHeadWorldPosition(), push, 8);
-          if (isBossHeavyKnockdown) {
+          if (isBossHaymaker) {
             vfx.spawnDustPuff(player.position.clone().add(new THREE.Vector3(0, 0.14, 0)), 10);
           }
           hud.spawnFloatingNumber(
             player.getHeadWorldPosition(),
-            en.bossCountering ? `COUNTER! -${dmg}` : isBossHeavyKnockdown ? `KNOCKED DOWN! -${dmg}` : `-${dmg}`,
+            en.bossCountering ? `HAYMAKER COUNTER! -${dmg}` : isBossHaymaker ? `HAYMAKER!! -${dmg}` : `-${dmg}`,
             camera,
             'heavy'
           );
@@ -2685,11 +2691,11 @@ function updateEnemies(dt) {
         en.velocity.multiplyScalar(Math.pow(0.01, dt));
         if (!en.aiCooldown || en.aiCooldown <= 0) {
           en.state = 'punch';
-          en.comboStep = en.isBoss && Math.random() < 0.45 ? 3 : Math.random() < 0.5 ? 1 : 2;
-          en.stateTimer = en.isBoss ? 0.46 : 0.5;
+          en.comboStep = en.isBoss && Math.random() < 0.85 ? 3 : Math.random() < 0.5 ? 1 : 2;
+          en.stateTimer = en.isBoss ? 0.42 : 0.5;
           en.attackHasHit = false;
           en.aiCooldown = en.isBoss
-            ? (en.bossRageTriggered ? 0.92 : 1.18) + Math.random() * 0.45
+            ? (en.bossRageTriggered ? 0.68 : 0.88) + Math.random() * 0.32
             : 1.75 + Math.random() * 0.85;
           sound.playWhoosh(en.isBoss);
 
@@ -2842,7 +2848,13 @@ function updateCamera(dt, elapsed) {
   let desiredPos = new THREE.Vector3();
   let desiredLook = new THREE.Vector3();
 
-  if (game.activeBarSlide) {
+  if (game.bathroomExitTimer > 0) {
+    // Cinematic close-up zoom on the player exiting the bathroom pumping their fists!
+    const head = player.getHeadWorldPosition();
+    const zoomDist = 1.75 + (aspect < 0.85 ? 0.4 : 0);
+    desiredPos.set(player.position.x - zoomDist * 0.85, head.y - 0.08, player.position.z + zoomDist * 0.65);
+    desiredLook.set(player.position.x, head.y - 0.2, player.position.z);
+  } else if (game.activeBarSlide) {
     const tPos = game.activeBarSlide.target.position;
     desiredPos.set(
       THREE.MathUtils.clamp(tPos.x * 0.72, -5.4, 4.2),
@@ -3028,7 +3040,20 @@ function animate() {
     if (game.comboDecay <= 0) game.combo = 0;
   }
 
-  // Pause all action while a LEVEL 1 / LEVEL 2 / LEVEL 3 splash banner is onscreen!
+  // Pause all action while a LEVEL splash OR the Bathroom Exit Fist-Pump Zoom is playing!
+  const isBathroomExitFrozen = game.bathroomExitTimer > 0;
+  if (isBathroomExitFrozen) {
+    game.bathroomExitTimer = Math.max(0, game.bathroomExitTimer - rawDt);
+    if (Math.random() < rawDt * 14) {
+      vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.35, 0)), 0x4cf2a1, 2, 2.6);
+    }
+    if (game.bathroomExitTimer === 0) {
+      player.state = 'idle';
+      player.invulnTimer = 1.0;
+      indoorBar.setBathroomDoorOpen(false);
+    }
+  }
+
   const isLevelIntroPaused = game.levelIntroPauseTimer > 0;
   if (isLevelIntroPaused) {
     game.levelIntroPauseTimer = Math.max(0, game.levelIntroPauseTimer - rawDt);
@@ -3038,8 +3063,8 @@ function animate() {
     }
   }
 
-  if (isLevelIntroPaused) {
-    // Hold timers, AI, and events until the level splash banner finishes clearing!
+  if (isLevelIntroPaused || isBathroomExitFrozen) {
+    // Hold timers, AI, and events until splash banner or bathroom fist-pump zoom finishes!
   } else if (game.phase === 'intro') {
     game.introTimer -= dt;
     if (game.introTimer <= 0) {
@@ -3077,12 +3102,14 @@ function animate() {
         indoorBar.setBathroomDoorOpen(true);
         indoorBar.setBathroomUsed(true);
         player.root.visible = true;
-        player.position.set(6.2, 0, -1.35);
-        player.facingAngle = -Math.PI / 2;
-        player.targetFacing = -Math.PI / 2;
-        player.velocity.set(-3.2, 0, 0);
+        player.position.set(6.15, 0, -1.35);
+        player.facingAngle = -Math.PI * 0.35; // Face camera hero angle for fist pump!
+        player.targetFacing = -Math.PI * 0.35;
+        player.velocity.set(0, 0, 0);
+        player.state = 'fist_pump';
         player.hp = player.maxHp; // FULL MAX HEALTH RESTORE!
-        player.invulnTimer = 1.2;
+        player.invulnTimer = 2.6;
+        game.bathroomExitTimer = 1.65; // Freeze action + zoom in close for triumphant fist pump!
         game.bathroomBuffTimer = 15.0; // 15-second 1.45x damage & speed boost!
         sound.playCrowdOoh();
         triggerHaptic('ko');
@@ -3090,7 +3117,6 @@ function animate() {
         hud.spawnFloatingNumber(player.getHeadWorldPosition(), '⚡ FULL HP + POWER-UP!', camera, 'heal');
         awardBonus('BATHROOM PIT STOP', 50, player.getHeadWorldPosition(), '🚽');
         hud.showDialogue(player.profile.name, "FEELING BRAND NEW!! 100% HP & POWERED UP!! ⚡", 2.8);
-        setTimeout(() => indoorBar.setBathroomDoorOpen(false), 650);
       }
     }
 
@@ -3376,7 +3402,7 @@ function animate() {
     game.celebrationTimer += rawDt;
   }
 
-  if (!rosterModal.isOpen() && !isLevelIntroPaused) {
+  if (!rosterModal.isOpen() && !isLevelIntroPaused && !isBathroomExitFrozen) {
     if (game.phase === 'intro' || game.phase === 'fighting') {
       updateTakedown(dt);
       updateBarSlide(dt);
