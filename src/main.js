@@ -442,6 +442,7 @@ const game = {
   phase: 'title', // title | intro | blackout | fighting | celebration | victory | defeat
   level: 1,
   levelTransitioning: false,
+  levelIntroPauseTimer: 0,
   bossChar: null,
   timer: 240,
   introTimer: 0,
@@ -739,6 +740,7 @@ function startMatch() {
   game.phase = 'intro';
   game.level = 1;
   game.levelTransitioning = false;
+  game.levelIntroPauseTimer = 2.6;
   game.bossChar = null;
   game.timer = 240;
   game.introTimer = 10.0;
@@ -792,7 +794,7 @@ function startMatch() {
     'KIRKWOOD ICE & FUEL CO.',
     'LEVEL 1',
     'CLEAR THE BAR · GRAB A COLD ONE & THE BAT!',
-    2800,
+    2600,
     'level1'
   );
   hud.showDialogue(bartender.profile.name, "Cold one's on the bar if you need a boost before last call!", 4.2);
@@ -875,6 +877,7 @@ function startLevel2Helios() {
   if (game.phase !== 'fighting' || game.level >= 2) return;
   game.level = 2;
   game.levelTransitioning = false;
+  game.levelIntroPauseTimer = 2.9;
   game.activeTakedown = null;
   game.activeBarSlide = null;
   game.grabbedEnemy = null;
@@ -974,6 +977,7 @@ function startLevel3StorefrontBoss() {
   if (game.phase !== 'fighting' || game.level >= 3) return;
   game.level = 3;
   game.levelTransitioning = false;
+  game.levelIntroPauseTimer = 3.0;
   game.activeTakedown = null;
   game.activeBarSlide = null;
   game.grabbedEnemy = null;
@@ -1317,7 +1321,14 @@ function registerComboHit(amount = 1) {
 }
 
 function triggerPunch() {
-  if (game.activeTakedown || player.state === 'hit' || player.state === 'knockdown' || player.state === 'ko') return;
+  if (
+    game.levelIntroPauseTimer > 0 ||
+    game.activeTakedown ||
+    player.state === 'hit' ||
+    player.state === 'knockdown' ||
+    player.state === 'ko'
+  )
+    return;
 
   if (game.grabbedEnemy) {
     throwGrabbedEnemy();
@@ -1382,7 +1393,14 @@ function triggerPunch() {
 }
 
 function triggerShoveOrGrab() {
-  if (game.activeTakedown || player.state === 'hit' || player.state === 'knockdown' || player.state === 'ko') return;
+  if (
+    game.levelIntroPauseTimer > 0 ||
+    game.activeTakedown ||
+    player.state === 'hit' ||
+    player.state === 'knockdown' ||
+    player.state === 'ko'
+  )
+    return;
   hud.pulseButton('shove');
 
   if (game.grabbedEnemy) {
@@ -1574,7 +1592,14 @@ function throwGrabbedEnemy() {
 }
 
 function triggerDodge() {
-  if (game.activeTakedown || game.grabbedEnemy || player.state === 'knockdown' || player.state === 'ko') return;
+  if (
+    game.levelIntroPauseTimer > 0 ||
+    game.activeTakedown ||
+    game.grabbedEnemy ||
+    player.state === 'knockdown' ||
+    player.state === 'ko'
+  )
+    return;
   if (player.state === 'dodge') return;
 
   sound.playDodgeWhoosh();
@@ -1597,6 +1622,7 @@ function triggerDodge() {
 }
 
 function triggerInteractOrTakedown() {
+  if (game.levelIntroPauseTimer > 0) return;
   // 1. Intro Cold One Pint Pickup (+30 HP Boost!)
   if (game.phase === 'intro' && !game.pintConsumed) {
     const d = Math.hypot(
@@ -2860,7 +2886,19 @@ function animate() {
     if (game.comboDecay <= 0) game.combo = 0;
   }
 
-  if (game.phase === 'intro') {
+  // Pause all action while a LEVEL 1 / LEVEL 2 / LEVEL 3 splash banner is onscreen!
+  const isLevelIntroPaused = game.levelIntroPauseTimer > 0;
+  if (isLevelIntroPaused) {
+    game.levelIntroPauseTimer = Math.max(0, game.levelIntroPauseTimer - rawDt);
+    if (game.levelIntroPauseTimer === 0 && game.level >= 2) {
+      sound.playWhoosh(true);
+      hud.showToast(`🥊 LEVEL ${game.level} — FIGHT!!`, 1300);
+    }
+  }
+
+  if (isLevelIntroPaused) {
+    // Hold timers, AI, and events until the level splash banner finishes clearing!
+  } else if (game.phase === 'intro') {
     game.introTimer -= dt;
     if (game.introTimer <= 0) {
       beginBlackoutToFight();
@@ -3165,7 +3203,7 @@ function animate() {
     game.celebrationTimer += rawDt;
   }
 
-  if (!rosterModal.isOpen()) {
+  if (!rosterModal.isOpen() && !isLevelIntroPaused) {
     if (game.phase === 'intro' || game.phase === 'fighting') {
       updateTakedown(dt);
       updateBarSlide(dt);
