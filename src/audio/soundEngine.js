@@ -1096,4 +1096,40 @@ export class SoundEngine {
       osc.stop(t0 + 0.62);
     }
   }
+
+  /** Crisp high-speed pub dart zip-whoosh! */
+  playDartThrow() {
+    this.ensure();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const out = this.sfxGain;
+    const src = this._spawnNoise(0.09, now);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(3400, now);
+    bp.frequency.exponentialRampToValueAtTime(1200, now + 0.085);
+    bp.Q.value = 2.4;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.088);
+    src.connect(bp).connect(g).connect(out);
+  }
+
+  /** Satisfying sharp THWACK when a steel-tip dart sticks bullseye! */
+  playDartHit() {
+    this.ensure();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const out = this.sfxGain;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.07);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.connect(g).connect(out);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
 }

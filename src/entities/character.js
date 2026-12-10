@@ -1023,6 +1023,35 @@ export class BarCharacter {
     this.hasBottle = false;
     this.bottleTint = 0xc97b28;
 
+    // Throwable steel-tip pub dart poised in right hand!
+    this.heldDart = new THREE.Group();
+    const hdSteel = new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.18, metalness: 0.92 });
+    const hdBrass = new THREE.MeshStandardMaterial({ color: 0xe8c156, roughness: 0.25, metalness: 0.85 });
+    const hdFinMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b47,
+      emissive: 0xaa1622,
+      emissiveIntensity: 0.5,
+      side: THREE.DoubleSide,
+    });
+    const hdTip = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.075, 6), hdSteel);
+    hdTip.position.y = 0.12;
+    this.heldDart.add(hdTip);
+    const hdBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.011, 0.11, 8), hdBrass);
+    hdBarrel.position.y = 0.03;
+    this.heldDart.add(hdBarrel);
+    const hdFinA = new THREE.Mesh(new THREE.PlaneGeometry(0.065, 0.075), hdFinMat);
+    hdFinA.position.y = -0.055;
+    this.heldDart.add(hdFinA);
+    const hdFinB = new THREE.Mesh(new THREE.PlaneGeometry(0.065, 0.075), hdFinMat);
+    hdFinB.rotation.y = Math.PI / 2;
+    hdFinB.position.y = -0.055;
+    this.heldDart.add(hdFinB);
+    this.heldDart.position.set(0, -0.26, 0.06);
+    this.heldDart.rotation.set(Math.PI * 0.5, 0, 0);
+    this.heldDart.visible = false;
+    this.rightArm.elbow.add(this.heldDart);
+    this.dartsLeft = 0;
+
     // Legs helper (smooth knee joint caps, crisp pant cuffs, 2-tone sneakers with rubber soles!)
     const makeLeg = (side) => {
       const hip = new THREE.Group();

@@ -373,17 +373,18 @@ export class HudController {
       coin.classList.toggle('spent', idx >= state.tokens);
     });
 
-    // Bat Durability Pill (#bat-badge)
+    // Bat Durability OR Throwable Darts Pill (#bat-badge)
     if (this.batBadge) {
       const batSwings = typeof state.batSwingsLeft === 'number' ? state.batSwingsLeft : 0;
-      if (batSwings > 0) {
+      const dartsLeft = typeof state.dartsLeft === 'number' ? state.dartsLeft : 0;
+      if (dartsLeft > 0) {
+        this.batBadge.classList.remove('hidden');
+        this.batBadge.classList.toggle('low', dartsLeft === 1);
+        this.batBadge.textContent = `🎯 DARTS · ${dartsLeft}`;
+      } else if (batSwings > 0) {
         this.batBadge.classList.remove('hidden');
         this.batBadge.classList.toggle('low', batSwings <= 3);
-        if (this.batSwingsEl) {
-          this.batSwingsEl.textContent = String(batSwings);
-        } else {
-          this.batBadge.textContent = `🏏 BAT · ${batSwings}`;
-        }
+        this.batBadge.textContent = `🏏 BAT · ${batSwings}`;
       } else {
         this.batBadge.classList.add('hidden');
         this.batBadge.classList.remove('low');

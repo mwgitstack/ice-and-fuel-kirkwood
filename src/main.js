@@ -230,6 +230,69 @@ function launchBuschLightAtPlayer(fromPos) {
   thrownCan.life = 2.0;
 }
 
+// Reusable 3D Steel-Tip Pub Dart Projectile Pool (for Grab & Throw Darts AND Dartboard Takedown!)
+const dartPool = [];
+const dartColors = [0xff3b47, 0xffcf40, 0x38d0ff];
+for (let i = 0; i < 6; i++) {
+  const dg = new THREE.Group();
+  const tip = new THREE.Mesh(
+    new THREE.ConeGeometry(0.011, 0.08, 6),
+    new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.18, metalness: 0.92 })
+  );
+  tip.rotation.x = Math.PI / 2;
+  tip.position.z = 0.12;
+  dg.add(tip);
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.011, 0.12, 8),
+    new THREE.MeshStandardMaterial({ color: 0xe8c156, roughness: 0.25, metalness: 0.85 })
+  );
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.z = 0.03;
+  dg.add(barrel);
+  const fMat = new THREE.MeshStandardMaterial({
+    color: dartColors[i % 3],
+    emissive: dartColors[i % 3],
+    emissiveIntensity: 0.65,
+    side: THREE.DoubleSide,
+  });
+  const finA = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.085), fMat);
+  finA.rotation.x = Math.PI / 2;
+  finA.position.z = -0.065;
+  dg.add(finA);
+  const finB = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.085), fMat);
+  finB.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+  finB.position.z = -0.065;
+  dg.add(finB);
+  dg.visible = false;
+  scene.add(dg);
+  dartPool.push({
+    mesh: dg,
+    vel: new THREE.Vector3(),
+    active: false,
+    life: 0,
+    visualOnly: false,
+  });
+}
+
+function launchFlyingDart(fromPos, dirVec, speed = 18.5, visualOnly = false) {
+  const slot = dartPool.find((d) => !d.active) || dartPool[0];
+  slot.active = true;
+  slot.life = 1.4;
+  slot.visualOnly = visualOnly;
+  slot.mesh.visible = true;
+  slot.mesh.position.copy(fromPos);
+  const norm = dirVec.clone().normalize();
+  slot.vel.copy(norm).multiplyScalar(speed);
+  slot.mesh.lookAt(fromPos.clone().add(norm));
+}
+
+function resetFlyingDarts() {
+  for (const d of dartPool) {
+    d.active = false;
+    d.mesh.visible = false;
+  }
+}
+
 // Dynamic Play-As-Any-Buddy role assignments!
 let selectedPlayableId = 'player';
 let player = characters.player;
@@ -408,6 +471,7 @@ const game = {
   pintConsumed: false,
   batSwingsLeft: 0,
   batRespawnTimer: 0,
+  dartRespawnTimer: 0,
   fightElapsed: 0,
   nextSkylarTime: 15.0,
   skylarPasses: 0,
@@ -661,7 +725,10 @@ function startMatch() {
   player.heldBat.visible = false;
   player.hasBottle = false;
   player.heldBottle.visible = false;
+  player.dartsLeft = 0;
+  if (player.heldDart) player.heldDart.visible = false;
   player.heldPint.visible = false;
+  resetFlyingDarts();
 
   coreRivals[0].maxHp = coreRivals[0].profile.maxHp || 105;
   coreRivals[0].resetForMatch(-4.1, 0.75, Math.PI * 0.45);
@@ -698,6 +765,7 @@ function startMatch() {
   game.pintConsumed = false;
   game.batSwingsLeft = 0;
   game.batRespawnTimer = 0;
+  game.dartRespawnTimer = 0;
   game.fightElapsed = 0;
   game.nextSkylarTime = 15.0;
   game.skylarPasses = 0;
@@ -821,6 +889,9 @@ function startLevel2Helios() {
   player.heldBat.visible = false;
   player.hasBottle = false;
   player.heldBottle.visible = false;
+  player.dartsLeft = 0;
+  if (player.heldDart) player.heldDart.visible = false;
+  resetFlyingDarts();
   hud.spawnFloatingNumber(player.getHeadWorldPosition(), `+${healAmt} PATIO HEAL!`, camera, 'heal');
 
   // Pick 7 Kirkwood crew buddies (excluding player, bartender, cops, hidden specials & Boss Mulesy!) -> 8 TOTAL on deck!
@@ -1005,6 +1076,9 @@ function finishMatch(won) {
   winner.heldBat.visible = false;
   winner.hasBottle = false;
   winner.heldBottle.visible = false;
+  winner.dartsLeft = 0;
+  if (winner.heldDart) winner.heldDart.visible = false;
+  resetFlyingDarts();
   winner.heldPint.visible = true;
   winner.heldPint.position.set(0, -0.26, 0.06);
   winner.heldPint.rotation.set(Math.PI / 2, 0, 0);
@@ -1153,6 +1227,12 @@ function canPickupBat() {
   return d < 2.2;
 }
 
+function canPickupDarts() {
+  if (!bar.pickupDarts || !bar.pickupDarts.visible || player.dartsLeft > 0 || game.activeTakedown) return false;
+  const d = Math.hypot(player.position.x - bar.pickupDarts.position.x, player.position.z - bar.pickupDarts.position.z);
+  return d < 2.55;
+}
+
 function getNearestEnemy(maxDist = 99, onlyStanding = false, includeAllNpcs = false) {
   let best = null;
   let bestD = maxDist;
@@ -1226,6 +1306,39 @@ function triggerPunch() {
 
   if (game.grabbedEnemy) {
     throwGrabbedEnemy();
+    return;
+  }
+
+  // If holding steel-tip pub darts, WHIP A FLYING DART straight at the nearest target!
+  if (player.dartsLeft > 0) {
+    if (player.state === 'punch' && player.stateTimer > 0.14) return;
+    hud.pulseButton('punch');
+    player.dartsLeft -= 1;
+    if (player.dartsLeft <= 0) {
+      if (player.heldDart) player.heldDart.visible = false;
+      game.dartRespawnTimer = 8.0;
+    }
+    player.state = 'punch';
+    player.comboStep = 2;
+    player.stateTimer = 0.24;
+    player.attackHasHit = true; // Projectile handles hit!
+
+    // Smart auto-aim toward closest visible standing opponent in range!
+    const aimTarget = getNearestEnemy(9.5, true, false) || getNearestEnemy(7.5, true, true);
+    const fromPos = player.position.clone().add(new THREE.Vector3(0, 1.38, 0));
+    let dir;
+    if (aimTarget && aimTarget.state !== 'bar_dance') {
+      const targetAim = aimTarget.position.clone().add(new THREE.Vector3(0, 1.22, 0));
+      dir = targetAim.sub(fromPos);
+      player.targetFacing = Math.atan2(dir.x, dir.z);
+      player.facingAngle = player.targetFacing;
+    } else {
+      dir = new THREE.Vector3(Math.sin(player.facingAngle), -0.02, Math.cos(player.facingAngle));
+    }
+
+    launchFlyingDart(fromPos.add(dir.clone().normalize().multiplyScalar(0.45)), dir, 19.5, false);
+    sound.playDartThrow();
+    triggerHaptic('tap');
     return;
   }
 
@@ -1495,6 +1608,8 @@ function triggerInteractOrTakedown() {
     player.heldBat.visible = true;
     player.hasBottle = false;
     player.heldBottle.visible = false;
+    player.dartsLeft = 0;
+    if (player.heldDart) player.heldDart.visible = false;
     game.batSwingsLeft = 10;
     sound.playWoodSlam();
     triggerHaptic('bat');
@@ -1503,8 +1618,24 @@ function triggerInteractOrTakedown() {
     return;
   }
 
-  // 3. Choreographed Environmental Takedown!
+  // 2b. Grab 3 Steel-Tip Pub Darts off the Dartboard (unless executing an immediate DART BARRAGE takedown!)
   const match = findAvailableHotspot();
+  if (!match && canPickupDarts()) {
+    bar.pickupDarts.visible = false;
+    player.dartsLeft = 3;
+    if (player.heldDart) player.heldDart.visible = true;
+    player.hasBat = false;
+    player.heldBat.visible = false;
+    player.hasBottle = false;
+    player.heldBottle.visible = false;
+    sound.playDartThrow();
+    triggerHaptic('tap');
+    hud.spawnFloatingNumber(player.getHeadWorldPosition(), '🎯 3 DARTS GRABBED!', camera, 'heal');
+    hud.showDialogue(player.profile.name, "Heads up, Kirkwood — throwing darts!! 🎯", 2.2);
+    return;
+  }
+
+  // 3. Choreographed Environmental Takedown!
   if (match) {
     const { hotspot, target } = match;
     if (game.grabbedEnemy === target) game.grabbedEnemy = null;
@@ -1795,6 +1926,28 @@ function updateTakedown(dt) {
     } else if (hotspot.id === 'surfboard') {
       sound.playBatCrack();
       vfx.spawnWoodSplinters(hotspot.pos, 16);
+    } else if (hotspot.id === 'dartboard') {
+      // Rapid-fire 3 flying steel-tip darts straight into the victim!
+      const from = player.position.clone().add(new THREE.Vector3(0, 1.38, 0));
+      const to = target.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+      const baseDir = to.clone().sub(from);
+      for (let d = 0; d < 3; d++) {
+        setTimeout(() => {
+          launchFlyingDart(
+            from.clone().add(new THREE.Vector3(0, (d - 1) * 0.1, (d - 1) * 0.12)),
+            baseDir,
+            18,
+            true
+          );
+          sound.playDartThrow();
+          sound.playDartHit();
+        }, d * 95);
+      }
+      target.daze = 100;
+      target.isDazed = true;
+      target.dazeTimer = 5.0;
+      awardBonus('DART BARRAGE', 50, target.getHeadWorldPosition(), '🎯');
+      hud.showDialogue(target.profile.name, 'OWW!! BULLSEYE RIGHT IN THE CHEST!! 🎯', 2.4);
     }
 
     const hitProp = bar.knockPropsNear(hotspot.pos, 2.8, 5.5);
@@ -2596,7 +2749,8 @@ function updatePromptsAndHints() {
   }
 
   const hsMatch = findAvailableHotspot();
-  const nearBottle = !player.hasBat && !player.hasBottle ? bar.findNearestBottle(player.position, 2.0) : null;
+  const nearDarts = !hsMatch && canPickupDarts();
+  const nearBottle = !player.hasBat && !player.hasBottle && player.dartsLeft <= 0 ? bar.findNearestBottle(player.position, 2.0) : null;
   if (hsMatch) {
     const labelPos =
       hsMatch.hotspot.id === 'bar_counter'
@@ -2605,6 +2759,11 @@ function updatePromptsAndHints() {
     hud.updateWorldPrompt(labelPos, 'F', hsMatch.hotspot.label, camera);
     bar.setHotspotBeacon(new THREE.Vector3(labelPos.x, 0, labelPos.z), 0xffcf4d);
     mobileContextAction = hsMatch.hotspot.label;
+  } else if (nearDarts) {
+    const dartPos = bar.pickupDarts.position.clone().add(new THREE.Vector3(-0.3, 0.15, 0));
+    hud.updateWorldPrompt(dartPos, 'F', 'GRAB DARTS (3)', camera);
+    bar.setHotspotBeacon(new THREE.Vector3(6.65, 0, 2.55), 0xff5252);
+    mobileContextAction = 'GRAB DARTS';
   } else if (game.level === 1 && game.grabbedEnemy) {
     // Highlight Jukebox or Bar Counter while holding someone so the player can aim their throw!
     const dJb = Math.hypot(player.position.x - -6.1, player.position.z - 0.55);
@@ -2650,6 +2809,10 @@ function updatePromptsAndHints() {
     hud.setHint('Right-click / K', `Throw ${game.grabbedEnemy.profile.name} at the BAR (Bar Slide) or JUKEBOX (Smash)!`);
   } else if (hsMatch) {
     hud.setHint('Press F', `Execute ${hsMatch.hotspot.label} takedown on ${hsMatch.target.profile.name}!`);
+  } else if (player.dartsLeft > 0) {
+    hud.setHint('Left-click / J', `Pub Darts equipped (${player.dartsLeft} left) — throw darts across the room!`);
+  } else if (nearDarts) {
+    hud.setHint('Press F', 'Grab 3 steel-tip darts off the dartboard to throw at buddies!');
   } else if (player.hasBottle) {
     hud.setHint('Left-click', 'Longneck Bottle equipped — smash it over a buddy’s head for instant DAZE!');
   } else if (nearBottle) {
@@ -2877,6 +3040,95 @@ function animate() {
         bar.pickupBat.visible = true;
       }
     }
+    if (game.dartRespawnTimer > 0) {
+      game.dartRespawnTimer -= dt;
+      if (game.dartRespawnTimer <= 0 && bar.pickupDarts) {
+        bar.pickupDarts.visible = true;
+      }
+    }
+
+    // Update flying 3D Steel-Tip Pub Darts!
+    for (const d of dartPool) {
+      if (!d.active) continue;
+      d.life -= dt;
+      d.vel.y -= 2.2 * dt;
+      d.mesh.position.addScaledVector(d.vel, dt);
+      d.mesh.rotation.z += dt * 24;
+
+      if (!d.visualOnly) {
+        const targets = [...enemies, ...getAllSeatedBystanders(), bartender];
+        let hitSomething = false;
+        for (const en of targets) {
+          if (!en || !en.root.visible || en.state === 'ko' || en.state === 'bar_dance' || en.state === 'bar_slide') continue;
+          const distXZ = Math.hypot(d.mesh.position.x - en.position.x, d.mesh.position.z - en.position.z);
+          if (distXZ < 0.62 && d.mesh.position.y > 0.35 && d.mesh.position.y < 2.05) {
+            d.active = false;
+            d.mesh.visible = false;
+            hitSomething = true;
+
+            if (en === bartender) {
+              sound.playDartHit();
+              en.state = 'hit';
+              en.stateTimer = 0.5;
+              en.triggerHitFlash();
+              hud.spawnFloatingNumber(en.getHeadWorldPosition(), '🚨 DART AT KORIE!!', camera, 'heavy');
+              triggerPoliceChaos();
+              break;
+            }
+
+            if (game.phase === 'intro') beginBlackoutToFight();
+            if (!enemies.includes(en)) tryProvokePatron(en, 'hit');
+
+            const dmg = 28;
+            en.hp = Math.max(0, en.hp - dmg);
+            en.daze = Math.min(100, en.daze + 55);
+            en.state = 'hit';
+            en.stateTimer = 0.42;
+            en.triggerHitFlash();
+            const knock = d.vel.clone().setY(0).normalize();
+            en.velocity.addScaledVector(knock, 3.8);
+
+            sound.playDartHit();
+            triggerHaptic('heavy');
+            game.cameraShake = 0.14;
+            registerComboHit(1);
+            awardBonus('BULLSEYE DART', 25, en.getHeadWorldPosition(), '🎯');
+            vfx.spawnHitBurst(d.mesh.position.clone(), 0xff5252, 12, 4.5);
+            vfx.spawnSweatSplash(en.getHeadWorldPosition(), knock, 8);
+            hud.spawnFloatingNumber(en.getHeadWorldPosition(), `🎯 BULLSEYE! -${dmg}`, camera, 'heavy');
+            if (en.profile.id === 'buddy5') {
+              hud.showDialogue(en.profile.name, 'Ye', 1.8);
+            } else {
+              hud.showDialogue(en.profile.name, 'OW!! WHO JUST THREW A DART AT ME?! 🎯', 2.1);
+            }
+            if (en.hp > 0 && en.daze >= 100 && !en.isDazed) {
+              en.isDazed = true;
+              en.dazeTimer = 5.5;
+            }
+            if (en.hp <= 0) handleEnemyKO(en);
+            break;
+          }
+        }
+        if (hitSomething) continue;
+      }
+
+      const b = bar.bounds;
+      if (
+        d.life <= 0 ||
+        d.mesh.position.y < 0.05 ||
+        d.mesh.position.x < b.minX - 0.5 ||
+        d.mesh.position.x > b.maxX + 0.5 ||
+        d.mesh.position.z < b.minZ - 0.8 ||
+        d.mesh.position.z > b.maxZ + 0.8
+      ) {
+        d.active = false;
+        d.mesh.visible = false;
+        if (!d.visualOnly) {
+          sound.playDartHit();
+          vfx.spawnWoodSplinters(d.mesh.position.clone(), 4);
+        }
+      }
+    }
     if (game.timer <= 0) {
       finishMatch(false);
     }
@@ -2951,6 +3203,7 @@ function animate() {
       combo: game.combo,
       comboRank: getComboRank(game.combo),
       batSwingsLeft: player.hasBat ? game.batSwingsLeft : 0,
+      dartsLeft: player.dartsLeft || 0,
       activeCount: getStandingActiveCount(),
       timer: game.timer,
     });

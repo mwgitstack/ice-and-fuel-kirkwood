@@ -957,6 +957,48 @@ export function buildIceAndFuelBar(scene) {
   dartBoard.position.set(7.39, 1.95, 2.55);
   root.add(dartBoard);
 
+  // Interactive 3-Dart Pickup Rack stuck right in the dartboard (grab & throw darts at anyone!)
+  const pickupDarts = new THREE.Group();
+  pickupDarts.position.set(7.35, 1.95, 2.55);
+  const dartBrassMat = new THREE.MeshStandardMaterial({ color: 0xe6be54, roughness: 0.25, metalness: 0.85 });
+  const dartSteelMat = new THREE.MeshStandardMaterial({ color: 0xdce4ee, roughness: 0.2, metalness: 0.92 });
+  const dartFlightColors = [0xff3b47, 0xffcf40, 0x38d0ff];
+  [
+    [0.0, 0.04, -0.06],
+    [0.0, -0.05, 0.05],
+    [0.0, 0.01, 0.09],
+  ].forEach(([dx, dy, dz], idx) => {
+    const dGroup = new THREE.Group();
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.06, 6), dartSteelMat);
+    tip.rotation.z = -Math.PI / 2;
+    tip.position.x = 0.03;
+    dGroup.add(tip);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.01, 0.09, 8), dartBrassMat);
+    barrel.rotation.z = Math.PI / 2;
+    barrel.position.x = -0.04;
+    dGroup.add(barrel);
+    const flightMat = new THREE.MeshStandardMaterial({
+      color: dartFlightColors[idx],
+      emissive: dartFlightColors[idx],
+      emissiveIntensity: 0.45,
+      side: THREE.DoubleSide,
+    });
+    const finA = new THREE.Mesh(new THREE.PlaneGeometry(0.065, 0.052), flightMat);
+    finA.position.x = -0.115;
+    dGroup.add(finA);
+    const finB = new THREE.Mesh(new THREE.PlaneGeometry(0.065, 0.052), flightMat);
+    finB.rotation.x = Math.PI / 2;
+    finB.position.x = -0.115;
+    dGroup.add(finB);
+    dGroup.position.set(dx, dy, dz);
+    dGroup.rotation.z = (idx - 1) * 0.08;
+    pickupDarts.add(dGroup);
+  });
+  const dartGlow = new THREE.PointLight(0xff5252, 1.9, 2.8);
+  dartGlow.position.set(-0.35, 0.05, 0);
+  pickupDarts.add(dartGlow);
+  root.add(pickupDarts);
+
   // 9. ICONIC YELLOW "SOL" SURFBOARD IN THE RED DINING CORNER (Takedown Weapon!)
   const surfboardGroup = new THREE.Group();
   surfboardGroup.position.set(6.65, 0.0, -3.55);
@@ -1486,6 +1528,16 @@ export function buildIceAndFuelBar(scene) {
       verb: 'headbutted into the jukebox!',
       prop: jukebox,
     },
+    {
+      id: 'dartboard',
+      label: 'DART BARRAGE',
+      pos: new THREE.Vector3(6.55, 1.5, 2.55),
+      triggerRadius: 2.65,
+      damage: 46,
+      tabBonus: 25,
+      verb: 'pinned with a 3-dart bullseye barrage!',
+      prop: dartBoard,
+    },
   ];
 
   // Helper to update bar animations (live TVs, dust motes, haze cones, ceiling fans, fairy lights, knockable props)
@@ -1616,9 +1668,12 @@ export function buildIceAndFuelBar(scene) {
       pickupPint.rotation.y += dt * 1.4;
     }
 
-    // Subtle shimmer pulse on the baseball bat pickup
+    // Subtle shimmer pulse on the baseball bat & dartboard pickups
     if (pickupBat.visible) {
       batGlow.intensity = 1.4 + Math.sin(elapsed * 4.5) * 0.65;
+    }
+    if (pickupDarts.visible) {
+      dartGlow.intensity = 1.5 + Math.sin(elapsed * 5.2) * 0.65;
     }
 
     // Physics for ALL movable tables, chairs, stools, bottles & glasses!
@@ -1878,6 +1933,7 @@ export function buildIceAndFuelBar(scene) {
     }
     pickupPint.visible = true;
     pickupBat.visible = true;
+    pickupDarts.visible = true;
 
     // Restore Jukebox to pristine glowing glory!
     jukeboxSmashed = false;
@@ -1907,6 +1963,7 @@ export function buildIceAndFuelBar(scene) {
     hotspots,
     pickupPint,
     pickupBat,
+    pickupDarts,
     surfboardGroup,
     jukebox,
     update,
