@@ -1132,4 +1132,37 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.08);
   }
+
+  /** Retro arcade full-heal + power-up fanfare for the Level 1 Bathroom pit stop! */
+  playBathroomPowerUp() {
+    this.ensure();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const out = this.sfxGain;
+
+    // Quick water whoosh + rising arcade power-up arpeggio!
+    const whoosh = this._spawnNoise(0.28, now);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900, now);
+    bp.frequency.exponentialRampToValueAtTime(2400, now + 0.25);
+    const wg = this.ctx.createGain();
+    wg.gain.setValueAtTime(0.14, now);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    whoosh.connect(bp).connect(wg).connect(out);
+
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((freq, idx) => {
+      const t0 = now + 0.22 + idx * 0.085;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(g).connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
 }

@@ -942,6 +942,65 @@ export function buildIceAndFuelBar(scene) {
   chalkboard.rotation.y = -Math.PI / 2;
   root.add(chalkboard);
 
+  // Far-Right Level 1 BATHROOM DOOR (1-Time Full Health Restore + Power-Up Pit Stop!)
+  const bathroomGroup = new THREE.Group();
+  bathroomGroup.position.set(7.42, 0, -1.35);
+  bathroomGroup.rotation.y = -Math.PI / 2;
+
+  const bathFrame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.34, 0.14), darkWoodMat);
+  bathFrame.position.set(0, 1.17, 0);
+  bathroomGroup.add(bathFrame);
+
+  // Dark interior recess behind the door so swinging it open reveals depth!
+  const bathRecess = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.02, 2.2),
+    new THREE.MeshBasicMaterial({ color: 0x161c22 })
+  );
+  bathRecess.position.set(0, 1.12, 0.02);
+  bathroomGroup.add(bathRecess);
+
+  // Hinged swinging bathroom door slab
+  const bathroomDoorPivot = new THREE.Group();
+  bathroomDoorPivot.position.set(-0.51, 0, 0.04);
+  const bathDoorSlab = new THREE.Mesh(new THREE.BoxGeometry(1.02, 2.22, 0.07), honeyWoodMat);
+  bathDoorSlab.position.set(0.51, 1.11, 0);
+  bathDoorSlab.castShadow = true;
+  bathroomDoorPivot.add(bathDoorSlab);
+  const bathKnob = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), brassMat);
+  bathKnob.position.set(0.88, 1.02, 0.065);
+  bathroomDoorPivot.add(bathKnob);
+  // Classic small brass restroom plaque on the door
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.02), brassMat);
+  plaque.position.set(0.51, 1.56, 0.042);
+  bathroomDoorPivot.add(plaque);
+  bathroomGroup.add(bathroomDoorPivot);
+
+  // Vintage illuminated "RESTROOM" neon sign above the door (glows bright green/gold until used!)
+  const restroomTex = createNeonSignTexture('RESTROOM', '#4cf2a1', '#ffe066', 'FULL HEAL + POWER UP');
+  const restroomSignMat = new THREE.MeshBasicMaterial({ map: restroomTex });
+  const restroomSign = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.44), restroomSignMat);
+  restroomSign.position.set(0, 2.66, 0.08);
+  bathroomGroup.add(restroomSign);
+
+  const bathroomGlow = new THREE.PointLight(0x4cf2a1, 2.4, 3.8, 1.5);
+  bathroomGlow.position.set(0, 2.5, 0.55);
+  bathroomGroup.add(bathroomGlow);
+  root.add(bathroomGroup);
+
+  const bathroomDoorPos = new THREE.Vector3(6.85, 1.25, -1.35);
+  let bathroomDoorTargetAngle = 0;
+  let bathroomUsedVisual = false;
+
+  function setBathroomDoorOpen(isOpen) {
+    bathroomDoorTargetAngle = isOpen ? -Math.PI * 0.48 : 0;
+  }
+
+  function setBathroomUsed(used) {
+    bathroomUsedVisual = Boolean(used);
+    restroomSignMat.color.setHex(bathroomUsedVisual ? 0x555555 : 0xffffff);
+    if (bathroomUsedVisual) bathroomGlow.intensity = 0.25;
+  }
+
   // Dartboard on right wall
   const dartTex = createDartboardTexture();
   const dartBack = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.86, 0.06), darkWoodMat);
@@ -1676,6 +1735,16 @@ export function buildIceAndFuelBar(scene) {
       dartGlow.intensity = 1.5 + Math.sin(elapsed * 5.2) * 0.65;
     }
 
+    // Smoothly swing bathroom door & pulse green RESTROOM power-up glow while available!
+    bathroomDoorPivot.rotation.y = THREE.MathUtils.lerp(
+      bathroomDoorPivot.rotation.y,
+      bathroomDoorTargetAngle,
+      Math.min(1, dt * 8)
+    );
+    if (!bathroomUsedVisual) {
+      bathroomGlow.intensity = (2.1 + Math.sin(elapsed * 4.2) * 0.7) * Math.max(0.3, lightLevel);
+    }
+
     // Physics for ALL movable tables, chairs, stools, bottles & glasses!
     for (const prop of knockableProps) {
       if (!prop.knocked) continue;
@@ -1934,6 +2003,8 @@ export function buildIceAndFuelBar(scene) {
     pickupPint.visible = true;
     pickupBat.visible = true;
     pickupDarts.visible = true;
+    setBathroomDoorOpen(false);
+    setBathroomUsed(false);
 
     // Restore Jukebox to pristine glowing glory!
     jukeboxSmashed = false;
@@ -1964,6 +2035,9 @@ export function buildIceAndFuelBar(scene) {
     pickupPint,
     pickupBat,
     pickupDarts,
+    bathroomDoorPos,
+    setBathroomDoorOpen,
+    setBathroomUsed,
     surfboardGroup,
     jukebox,
     update,

@@ -483,6 +483,9 @@ const game = {
   policeSirenTimer: 0,
   policeShakeTimer: 0,
   copsSpawned: 0,
+  bathroomUsed: false,
+  bathroomTimer: 0,
+  bathroomBuffTimer: 0,
 };
 
 function awardBonus(label, pts, worldPos = null, icon = '⭐') {
@@ -779,6 +782,9 @@ function startMatch() {
   game.policeSirenTimer = 0;
   game.policeShakeTimer = 0;
   game.copsSpawned = 0;
+  game.bathroomUsed = false;
+  game.bathroomTimer = 0;
+  game.bathroomBuffTimer = 0;
 
   allCharactersList.forEach((c) => {
     c.isBoss = false;
@@ -1255,6 +1261,41 @@ function canPickupDarts() {
   return d < 2.55;
 }
 
+function canUseBathroom() {
+  if (
+    game.phase !== 'fighting' ||
+    game.level !== 1 ||
+    game.bathroomUsed ||
+    game.bathroomTimer > 0 ||
+    game.activeTakedown ||
+    !bar.bathroomDoorPos
+  )
+    return false;
+  const d = Math.hypot(player.position.x - bar.bathroomDoorPos.x, player.position.z - bar.bathroomDoorPos.z);
+  return d < 2.25;
+}
+
+function enterBathroomPitStop() {
+  if (!canUseBathroom()) return;
+  game.bathroomUsed = true;
+  game.bathroomTimer = 1.75;
+  if (game.grabbedEnemy) {
+    game.grabbedEnemy.state = 'idle';
+    game.grabbedEnemy = null;
+  }
+  player.velocity.set(0, 0, 0);
+  player.invulnTimer = 2.6;
+  player.root.visible = false;
+  player.position.set(6.75, 0, -1.35);
+  indoorBar.setBathroomDoorOpen(true);
+  sound.playBathroomPowerUp();
+  triggerHaptic('milestone');
+  hud.showDialogue(player.profile.name, "Quick Ice & Fuel bathroom pit stop... BRB!! 🚽⚡", 2.0);
+  setTimeout(() => {
+    if (game.bathroomTimer > 0.4) indoorBar.setBathroomDoorOpen(false);
+  }, 350);
+}
+
 function getNearestEnemy(maxDist = 99, onlyStanding = false, includeAllNpcs = false) {
   let best = null;
   let bestD = maxDist;
@@ -1326,6 +1367,7 @@ function registerComboHit(amount = 1) {
 function triggerPunch() {
   if (
     game.levelIntroPauseTimer > 0 ||
+    game.bathroomTimer > 0 ||
     game.activeTakedown ||
     player.state === 'hit' ||
     player.state === 'knockdown' ||
@@ -1398,6 +1440,7 @@ function triggerPunch() {
 function triggerShoveOrGrab() {
   if (
     game.levelIntroPauseTimer > 0 ||
+    game.bathroomTimer > 0 ||
     game.activeTakedown ||
     player.state === 'hit' ||
     player.state === 'knockdown' ||
@@ -1597,6 +1640,7 @@ function throwGrabbedEnemy() {
 function triggerDodge() {
   if (
     game.levelIntroPauseTimer > 0 ||
+    game.bathroomTimer > 0 ||
     game.activeTakedown ||
     game.grabbedEnemy ||
     player.state === 'knockdown' ||
@@ -1625,7 +1669,14 @@ function triggerDodge() {
 }
 
 function triggerInteractOrTakedown() {
-  if (game.levelIntroPauseTimer > 0) return;
+  if (game.levelIntroPauseTimer > 0 || game.bathroomTimer > 0) return;
+
+  // 0. Level 1 Far-Right Bathroom Door (1-time Full Health Restore + 15s Power-Up!)
+  if (canUseBathroom()) {
+    enterBathroomPitStop();
+    return;
+  }
+
   // 1. Intro Cold One Pint Pickup (+30 HP Boost!)
   if (game.phase === 'intro' && !game.pintConsumed) {
     const d = Math.hypot(
@@ -2191,7 +2242,8 @@ function updatePlayer(dt) {
             const knockDir = new THREE.Vector3(fx, 0.25, fz).normalize();
 
             if (player.state === 'shove') {
-              const dmg = Math.round(14 * (player.profile.damageMult || 1));
+              const buffMult = game.bathroomBuffTimer > 0 ? 1.45 : 1.0;
+              const dmg = Math.round(14 * (player.profile.damageMult || 1) * buffMult);
               en.hp = Math.max(0, en.hp - dmg);
               en.daze = Math.min(100, en.daze + 55);
               en.state = !enemies.includes(en) ? 'knockdown' : 'hit';
@@ -2274,7 +2326,8 @@ function updatePlayer(dt) {
               }
             } else {
               const heavy = player.comboStep === 3;
-              const dmg = Math.round((heavy ? 26 : 14) * (player.profile.damageMult || 1));
+              const buffMult = game.bathroomBuffTimer > 0 ? 1.45 : 1.0;
+              const dmg = Math.round((heavy ? 26 : 14) * (player.profile.damageMult || 1) * buffMult);
               en.hp = Math.max(0, en.hp - dmg);
               const dazeScale = en.isBoss ? 0.55 : 1.0;
               en.daze = Math.min(100, en.daze + Math.round((heavy ? 48 : 30) * dazeScale));
@@ -2385,7 +2438,7 @@ function updatePlayer(dt) {
     }
   } else {
     const move = getMoveInputVector();
-    const speed = game.grabbedEnemy ? 2.8 : 4.65;
+    const speed = game.grabbedEnemy ? 2.8 : game.bathroomBuffTimer > 0 ? 5.45 : 4.65;
     if (move.lengthSq() > 0.005) {
       player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, move.x * speed, dt * 12);
       player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, move.z * speed, dt * 12);
@@ -2475,7 +2528,7 @@ function updateEnemies(dt) {
         const distP = en.position.distanceTo(player.position);
         if (!en.bossChargeHit && distP < 1.25 && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.bossChargeHit = true;
-          const dmg = 16;
+          const dmg = 22;
           player.hp = Math.max(0, player.hp - dmg);
           player.state = 'knockdown';
           player.stateTimer = 1.05;
@@ -2548,8 +2601,13 @@ function updateEnemies(dt) {
         if (d < reach && player.invulnTimer <= 0 && !game.activeTakedown) {
           en.attackHasHit = true;
           const isBossHeavyKnockdown = en.isBoss && (en.bossCountering || en.comboStep === 3 || en.bossRageTriggered);
-          const mult = (en.profile.damageMult || 1) * (en.isBoss ? (isBossHeavyKnockdown ? 2.6 : 2.0) : 1);
-          const dmg = Math.round(5 * mult);
+          // Regular enemy punch hits for 11 DMG (~15 punches to knock down a 160 HP player!); Boss & buffed fighters hit harder!
+          const dmg = en.isBoss
+            ? isBossHeavyKnockdown
+              ? 20
+              : 15
+            : Math.round(11 * (en.profile.damageMult || 1));
+          const mult = en.isBoss ? (isBossHeavyKnockdown ? 1.5 : 1.25) : en.profile.damageMult || 1;
           player.hp = Math.max(0, player.hp - dmg);
           if (isBossHeavyKnockdown) {
             player.state = 'knockdown';
@@ -2867,9 +2925,14 @@ function updatePromptsAndHints() {
   }
 
   const hsMatch = findAvailableHotspot();
-  const nearDarts = !hsMatch && canPickupDarts();
+  const nearBathroom = canUseBathroom();
+  const nearDarts = !hsMatch && !nearBathroom && canPickupDarts();
   const nearBottle = !player.hasBat && !player.hasBottle && player.dartsLeft <= 0 ? bar.findNearestBottle(player.position, 2.0) : null;
-  if (hsMatch) {
+  if (nearBathroom) {
+    hud.updateWorldPrompt(bar.bathroomDoorPos.clone().add(new THREE.Vector3(0, 0.55, 0)), 'F', 'RESTROOM (FULL HP + BOOST)', camera);
+    bar.setHotspotBeacon(new THREE.Vector3(bar.bathroomDoorPos.x, 0, bar.bathroomDoorPos.z), 0x4cf2a1);
+    mobileContextAction = 'RESTROOM HEAL';
+  } else if (hsMatch) {
     const labelPos =
       hsMatch.hotspot.id === 'bar_counter'
         ? new THREE.Vector3(THREE.MathUtils.clamp(player.position.x, -5.8, 0.2), 1.55, -1.3)
@@ -2925,6 +2988,8 @@ function updatePromptsAndHints() {
 
   if (game.grabbedEnemy) {
     hud.setHint('Right-click / K', `Throw ${game.grabbedEnemy.profile.name} at the BAR (Bar Slide) or JUKEBOX (Smash)!`);
+  } else if (nearBathroom) {
+    hud.setHint('Press F', '1-Time Restroom Pit Stop — restores FULL HP + 15s Power-Up Boost!');
   } else if (hsMatch) {
     hud.setHint('Press F', `Execute ${hsMatch.hotspot.label} takedown on ${hsMatch.target.profile.name}!`);
   } else if (player.dartsLeft > 0) {
@@ -2997,6 +3062,37 @@ function animate() {
   } else if (game.phase === 'fighting') {
     game.timer -= dt;
     game.fightElapsed += dt;
+
+    // 1-Time Level 1 Bathroom Pit Stop sequence & Power-Up Boost timer!
+    if (game.bathroomBuffTimer > 0) {
+      game.bathroomBuffTimer = Math.max(0, game.bathroomBuffTimer - rawDt);
+      if (Math.random() < rawDt * 8) {
+        vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.15, 0)), 0x4cf2a1, 1, 1.8);
+      }
+    }
+    if (game.bathroomTimer > 0) {
+      game.bathroomTimer -= rawDt;
+      if (game.bathroomTimer <= 0) {
+        game.bathroomTimer = 0;
+        indoorBar.setBathroomDoorOpen(true);
+        indoorBar.setBathroomUsed(true);
+        player.root.visible = true;
+        player.position.set(6.2, 0, -1.35);
+        player.facingAngle = -Math.PI / 2;
+        player.targetFacing = -Math.PI / 2;
+        player.velocity.set(-3.2, 0, 0);
+        player.hp = player.maxHp; // FULL MAX HEALTH RESTORE!
+        player.invulnTimer = 1.2;
+        game.bathroomBuffTimer = 15.0; // 15-second 1.45x damage & speed boost!
+        sound.playCrowdOoh();
+        triggerHaptic('ko');
+        vfx.spawnHitBurst(player.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x4cf2a1, 22, 5.2);
+        hud.spawnFloatingNumber(player.getHeadWorldPosition(), '⚡ FULL HP + POWER-UP!', camera, 'heal');
+        awardBonus('BATHROOM PIT STOP', 50, player.getHeadWorldPosition(), '🚽');
+        hud.showDialogue(player.profile.name, "FEELING BRAND NEW!! 100% HP & POWERED UP!! ⚡", 2.8);
+        setTimeout(() => indoorBar.setBathroomDoorOpen(false), 650);
+      }
+    }
 
     // Keep police siren wailing while cops are active, but end gentle shake after 2.5s!
     if (game.policeChaos && game.level === 1) {
@@ -3284,7 +3380,9 @@ function animate() {
     if (game.phase === 'intro' || game.phase === 'fighting') {
       updateTakedown(dt);
       updateBarSlide(dt);
-      updatePlayer(dt);
+      if (game.bathroomTimer <= 0) {
+        updatePlayer(dt);
+      }
       updateEnemies(dt);
       updateAmbientNpcs(dt);
       separateCharacters([
